@@ -27,3 +27,7 @@
 - [Diffie-Hellman](laboratorio-diffie-hellman)
 - [ECDH, ECDSA e Ed25519](laboratorio-ecdh-assinaturas)
 - [Handshake do TLS 1.3](laboratorio-tls13)
+
+**Criptografia Pós-Quântica**
+
+- [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem)

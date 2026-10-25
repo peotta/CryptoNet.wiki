@@ -39,5 +39,9 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 - [ECDH, ECDSA e Ed25519](laboratorio-ecdh-assinaturas): Aritmética de curvas elípticas passo a passo, ECDH e ECDSA em uma curva didática (com o ataque ao nonce reutilizado) e assinaturas reais ECDSA P-256 e Ed25519.
 - [Handshake do TLS 1.3](laboratorio-tls13): ECDHE, cronograma de chaves com HKDF, certificado, CertificateVerify e Finished, com Eva observando e como homem do meio.
 
+### Criptografia Pós-Quântica
+
+- [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem): O problema LWE em escala didática e o ML-KEM (FIPS 203) passo a passo, com Eva observando e adulterando o texto cifrado, e a comparação de tamanhos com os algoritmos atuais.
+
 > Os modos didáticos usam parâmetros pequenos e não oferecem segurança real. Não utilize o projeto para proteger dados.
 
