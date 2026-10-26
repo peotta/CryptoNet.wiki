@@ -41,7 +41,7 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 
 ### Criptografia Pós-Quântica
 
-- [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem): O problema LWE em escala didática e o ML-KEM (FIPS 203) passo a passo, com Eva observando e adulterando o texto cifrado, e a comparação de tamanhos com os algoritmos atuais.
+- [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem): O problema LWE em escala didática e o ML-KEM ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) passo a passo, com Eva observando e adulterando o texto cifrado, e a comparação de tamanhos com os algoritmos atuais.
 
 > Os modos didáticos usam parâmetros pequenos e não oferecem segurança real. Não utilize o projeto para proteger dados.
 
