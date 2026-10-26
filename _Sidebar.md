@@ -17,6 +17,7 @@
 
 **Criptografia Simétrica**
 
+- [DES e Triple DES](laboratorio-des)
 - [AES e modos de operação](laboratorio-aes)
 - [ChaCha20](laboratorio-chacha20)
 - [Primitivas: funções hash e HMAC](laboratorio-hash-hmac)

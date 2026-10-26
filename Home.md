@@ -28,6 +28,7 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 
 ### Criptografia Simétrica
 
+- [DES e Triple DES](laboratorio-des): A rede de Feistel de 16 rodadas operação por operação, a busca exaustiva de Eva contra a chave de 56 bits e o Triple DES, com Alice e Bob.
 - [AES e modos de operação](laboratorio-aes): As rodadas do AES operação por operação e a comparação de ECB, CBC, CTR e GCM diante de Eva, que observa e altera a cifra.
 - [ChaCha20](laboratorio-chacha20): Cifra de fluxo ARX ([RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)): quarter round e bloco operação por operação, nonce reutilizado e maleabilidade diante de Eva.
 - [Primitivas: funções hash e HMAC](laboratorio-hash-hmac): SHA-2 reais, efeito avalanche visualizado bit a bit e HMAC calculado passo a passo ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)).
