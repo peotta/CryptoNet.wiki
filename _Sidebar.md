@@ -20,6 +20,7 @@
 - [DES e Triple DES](laboratorio-des)
 - [AES e modos de operação](laboratorio-aes)
 - [ChaCha20](laboratorio-chacha20)
+- [RC4 e o ataque ao WEP](laboratorio-rc4)
 - [Primitivas: funções hash e HMAC](laboratorio-hash-hmac)
 
 **Criptografia Assimétrica e Acordo de Chaves**
@@ -32,3 +33,7 @@
 **Criptografia Pós-Quântica**
 
 - [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem)
+
+**Autenticação e Protocolos Seguros**
+
+- [DAP: autorização visual de transações](laboratorio-dap)

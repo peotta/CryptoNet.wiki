@@ -36,6 +36,8 @@ Alice e Bob são os participantes legítimos; Eva é a atacante (observadora pas
 Cada figura é um diagrama de sequência gerado a partir da mesma definição de protocolo que anima o laboratório: as colunas são os participantes, o tempo corre de cima para baixo e cada faixa horizontal é o início de uma etapa. Os valores numéricos e as chaves não aparecem aqui (são aleatórios ou dependem das entradas); eles são mostrados nas fórmulas do próprio laboratório.
 
 - Seta cheia: mensagem enviada pelo canal, com o rótulo do que trafega.
+- Número no início do rótulo: ordem da interação no diagrama, de cima para baixo.
+- Botão Ampliar diagrama (no site): abre o diagrama em tela cheia, com zoom.
 - `[adulterada]` no início do rótulo: a mensagem foi alterada em trânsito por Eva.
 - Faixa com texto: título da etapa que começa naquele ponto.
 
@@ -55,6 +57,7 @@ Cada figura é um diagrama de sequência gerado a partir da mesma definição de
 
 ```mermaid
 sequenceDiagram
+  autonumber
   participant n_alice as Alice
   participant n_bob as Bob
   participant n_eva as Eva
@@ -88,6 +91,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
+  autonumber
   participant n_alice as Alice
   participant n_bob as Bob
   participant n_eva as Eva
@@ -109,7 +113,7 @@ sequenceDiagram
 | 8 | Eva decifra a mensagem inteira | Decifragem DES-CBC com a chave encontrada. |
 | 9 | O DES não resiste à busca exaustiva | Avaliação do resultado. |
 
-**Veredito do cenário:** Eva encontrou a chave testando 1.235 de 4.096 candidatas em menos de 1 segundo e leu a mensagem inteira. Aqui só 12 bits eram desconhecidos. Na chave inteira de 56 bits o espaço é 17.592.186.044.416 vezes maior: neste navegador, a busca média levaria cerca de 8.287 anos, e a máquina da EFF com a rede distributed.net (1999) acabaria em 41,7 horas em média. Hoje, com circuitos dedicados ou em nuvem, é uma questão de horas ou dias. Por isso o DES foi aposentado.
+**Veredito do cenário:** Eva encontrou a chave testando 1.235 de 4.096 candidatas e leu a mensagem inteira. Aqui só 12 bits eram desconhecidos. Na chave inteira de 56 bits o espaço é 17.592.186.044.416 vezes maior: a projeção para este navegador está na tabela de resultados, e a máquina da EFF com a rede distributed.net (1999) acabaria em 41,7 horas em média. Hoje, com circuitos dedicados ou em nuvem, é uma questão de horas ou dias. Por isso o DES foi aposentado.
 
 ### 5.3 Triple DES
 
@@ -119,6 +123,7 @@ sequenceDiagram
 
 ```mermaid
 sequenceDiagram
+  autonumber
   participant n_alice as Alice
   participant n_bob as Bob
   participant n_eva as Eva

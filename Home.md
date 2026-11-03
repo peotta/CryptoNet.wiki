@@ -31,6 +31,7 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 - [DES e Triple DES](laboratorio-des): A rede de Feistel de 16 rodadas operação por operação, a busca exaustiva de Eva contra a chave de 56 bits e o Triple DES, com Alice e Bob.
 - [AES e modos de operação](laboratorio-aes): As rodadas do AES operação por operação e a comparação de ECB, CBC, CTR e GCM diante de Eva, que observa e altera a cifra.
 - [ChaCha20](laboratorio-chacha20): Cifra de fluxo ARX ([RFC 8439](https://www.rfc-editor.org/rfc/rfc8439)): quarter round e bloco operação por operação, nonce reutilizado e maleabilidade diante de Eva.
+- [RC4 e o ataque ao WEP](laboratorio-rc4): Cifra de fluxo clássica: KSA e PRGA troca por troca, a maleabilidade e o ataque FMS, com que Eva recupera a chave do WEP por votação.
 - [Primitivas: funções hash e HMAC](laboratorio-hash-hmac): SHA-2 reais, efeito avalanche visualizado bit a bit e HMAC calculado passo a passo ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)).
 
 ### Criptografia Assimétrica e Acordo de Chaves
@@ -43,6 +44,10 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 ### Criptografia Pós-Quântica
 
 - [ML-KEM e reticulados (pós-quântica)](laboratorio-ml-kem): O problema LWE em escala didática e o ML-KEM ([FIPS 203](https://csrc.nist.gov/pubs/fips/203/final)) passo a passo, com Eva observando e adulterando o texto cifrado, e a comparação de tamanhos com os algoritmos atuais.
+
+### Autenticação e Protocolos Seguros
+
+- [DAP: autorização visual de transações](laboratorio-dap): Segundo fator fora de banda por QR code: chave em duas metades, desafio com AES-256-CBC e HMAC-SHA-256, tela confiável do celular (WYSIWYS) e os ataques de Eva ao computador não confiável.
 
 > Os modos didáticos usam parâmetros pequenos e não oferecem segurança real. Não utilize o projeto para proteger dados.
 
