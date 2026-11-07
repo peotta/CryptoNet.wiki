@@ -37,6 +37,7 @@
 **Autenticação e Protocolos Seguros**
 
 - [Needham-Schroeder e o ataque de Lowe](laboratorio-needham-schroeder)
+- [HOTP e TOTP: senhas de uso único](laboratorio-totp-hotp)
 
 **DAP: Autorização de Transações**
 

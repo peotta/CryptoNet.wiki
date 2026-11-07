@@ -48,6 +48,7 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 ### Autenticação e Protocolos Seguros
 
 - [Needham-Schroeder e o ataque de Lowe](laboratorio-needham-schroeder): Autenticação mútua com chave pública em três mensagens, o ataque de Lowe com que Eva se passa por Alice diante de Bob e a correção que coloca a identidade de Bob na mensagem 2.
+- [HOTP e TOTP: senhas de uso único](laboratorio-totp-hotp): Segundo fator dos aplicativos autenticadores ([RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) e [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)): contador, HMAC e truncamento dinâmico passo a passo, conferidos com os vetores das RFCs, e o que Eva consegue com um código capturado.
 
 ### DAP: Autorização de Transações
 
