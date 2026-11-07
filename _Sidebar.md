@@ -38,6 +38,7 @@
 
 - [Needham-Schroeder e o ataque de Lowe](laboratorio-needham-schroeder)
 - [HOTP e TOTP: senhas de uso único](laboratorio-totp-hotp)
+- [Kerberos: tíquetes e login único](laboratorio-kerberos)
 
 **DAP: Autorização de Transações**
 

@@ -187,3 +187,12 @@ sequenceDiagram
 - Cifra histórica: não oferece segurança.
 - O refinamento usa estatísticas de um corpus pequeno em português; textos muito curtos podem não ser quebrados.
 - Uso exclusivamente didático: os laboratórios não devem proteger dados reais.
+
+## 8. Glossário
+
+Significado e finalidade das siglas usadas neste documento.
+
+| Sigla | Significado | Para que serve |
+| --- | --- | --- |
+| **IC** | Índice de Coincidência (Index of Coincidence) | probabilidade de duas letras sorteadas do texto serem iguais; distingue um texto de substituição simples de um polialfabético |
+
