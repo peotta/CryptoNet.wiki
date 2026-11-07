@@ -36,5 +36,8 @@
 
 **Autenticação e Protocolos Seguros**
 
-- [DAP: autorização visual de transações](laboratorio-dap)
 - [Needham-Schroeder e o ataque de Lowe](laboratorio-needham-schroeder)
+
+**DAP: Autorização de Transações**
+
+- [DAP: autorização visual de transações](laboratorio-dap)

@@ -47,8 +47,11 @@ Em todos os laboratórios, **Alice** e **Bob** são os participantes legítimos 
 
 ### Autenticação e Protocolos Seguros
 
-- [DAP: autorização visual de transações](laboratorio-dap): Segundo fator fora de banda por QR code: chave em duas metades, desafio com AES-256-CBC e HMAC-SHA-256, tela confiável do celular (WYSIWYS) e os ataques de Eva ao computador não confiável.
 - [Needham-Schroeder e o ataque de Lowe](laboratorio-needham-schroeder): Autenticação mútua com chave pública em três mensagens, o ataque de Lowe com que Eva se passa por Alice diante de Bob e a correção que coloca a identidade de Bob na mensagem 2.
+
+### DAP: Autorização de Transações
+
+- [DAP: autorização visual de transações](laboratorio-dap): Segundo fator fora de banda por QR code: chave em duas metades, desafio com AES-256-CBC e HMAC-SHA-256, tela confiável do celular (WYSIWYS) e os ataques de Eva ao computador não confiável.
 
 > Os modos didáticos usam parâmetros pequenos e não oferecem segurança real. Não utilize o projeto para proteger dados.
 
