@@ -145,6 +145,122 @@ sequenceDiagram
 
 *Figura 2.1.4 (sequência).* Troca de chaves autenticada com assinatura digital.
 
+### 2.2 O problema que o Diffie-Hellman resolve
+
+Alice e Bob querem chegar a um **segredo compartilhado** conversando por um canal em que Eva escuta tudo, sem nunca terem combinado nada antes. O Diffie-Hellman (DH) resolve exatamente isso: é um mecanismo de **acordo de chaves**, e não de cifragem de mensagens. Cada lado escolhe um expoente privado, publica a potência correspondente de um número comum, e os dois obtêm o mesmo valor K, que Eva não consegue calcular. Depois, K é transformado em uma chave simétrica por uma função de derivação de chaves.
+
+A segurança repousa no **problema do logaritmo discreto**: dado A = g^a mod p, encontrar a. Em grupos adequados, não se conhece algoritmo eficiente para isso. O protocolo, porém, **não autentica ninguém**: sem outro mecanismo, Eva pode se colocar no meio da troca (o ataque do homem do meio, que o laboratório demonstra). Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** O NIST [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) trata do acordo de chaves por logaritmo discreto (primitiva, validação de chaves e derivação). A [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919) define os grupos de Diffie-Hellman de corpo finito nomeados (ffdhe2048 a ffdhe8192) para o TLS. A [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869) especifica o HKDF, usado na extensão do laboratório.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor no laboratório | Observação |
+| --- | --- | --- |
+| Módulo p | primo de 11 a 1.000.000.000 | limite didático; o laboratório recusa p não primo |
+| Gerador g | 2 ≤ g ≤ p - 2 | se g não for raiz primitiva, o laboratório avisa que ele gera só um subgrupo |
+| Expoentes privados a e b | 2 ≤ a, b ≤ p - 2 | gerados ao acaso ou digitados |
+| Grupos prontos | p = 23 e g = 5; p = 467 e g = 2; p = 2027 e g = 2 | os três são primos seguros (p = 2q + 1), e g gera todo o grupo |
+| Busca exaustiva de Eva | até 5.000.000 tentativas | só serve em grupos minúsculos |
+| HKDF (extensão) | HKDF-SHA-256, sal de 32 bytes zero, info "CryptoNet Lab dh-demo v1", saída de 32 bytes | o segredo K entra como material de chave de entrada |
+| AES-GCM (extensão) | chave de 256 bits, IV de 12 bytes sorteado, etiqueta de 128 bits | a etiqueta vai no fim do texto cifrado |
+
+**Os grupos reais.** A [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919) define cinco grupos, ffdhe2048, ffdhe3072, ffdhe4096, ffdhe6144 e ffdhe8192, todos com **primo seguro** (p é primo e q = (p - 1)/2 também) e gerador g = 2, derivados da base do logaritmo natural, com os 64 bits mais altos e mais baixos iguais a 1. A RFC estima a força do ffdhe2048 em 103 bits equivalentes simétricos. O NIST [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) (Apêndice D) aprova esses grupos e associa ao ffdhe2048 a força de 112 bits. Nenhum desses grupos está no laboratório: os valores do laboratório são minúsculos e não oferecem nenhuma segurança.
+
+### 2.4 O algoritmo: do acordo à chave simétrica
+
+| Etapa | Quem | Cálculo | Observação |
+| --- | --- | --- | --- |
+| 1. Parâmetros públicos | os dois | p e g | conhecidos por todos, inclusive Eva |
+| 2. Valor público de Alice | Alice | A = g^a mod p | envia A; guarda a |
+| 3. Valor público de Bob | Bob | B = g^b mod p | envia B; guarda b |
+| 4. Segredo de Alice | Alice | K = B^a mod p | |
+| 5. Segredo de Bob | Bob | K = A^b mod p | o mesmo valor: K = g^(ab) mod p |
+| 6. Extração (HKDF) | os dois | PRK = HMAC-SHA-256(sal, K) | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), seção 2.2 |
+| 7. Expansão (HKDF) | os dois | OKM = HMAC-SHA-256(PRK, info || 0x01), com 32 bytes | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), seção 2.3: T(1) = HMAC(PRK, T(0) | info | 0x01), com T(0) vazio |
+
+Com p = 23, g = 5, a = 6 e b = 15: A = 5^6 mod 23 = 8, B = 5^15 mod 23 = 19, e K = 19^6 mod 23 = 8^15 mod 23 = 2. Eva vê p, g, A e B, mas não a, b nem K.
+
+**O homem do meio.** Com os mesmos valores e o expoente de Eva e = 13: E = 5^13 mod 23 = 21. Eva envia E a Alice no lugar de B e a Bob no lugar de A. Alice calcula K_AE = 21^6 mod 23 = 18, e Bob calcula K_EB = 21^15 mod 23 = 7. Eva calcula os dois: A^13 mod 23 = 18 e B^13 mod 23 = 7. Alice e Bob acreditam ter um segredo comum, mas cada um tem um segredo **com Eva**, que lê e repassa o tráfego.
+
+### 2.5 O formato dos dados
+
+O acordo em si troca apenas dois números, A e B, sem um formato de mensagem próprio no laboratório. O que tem estrutura são as duas entradas da **extensão com derivação de chave**. Os desenhos abaixo usam **uma posição por byte** (e não por bit), porque as estruturas são medidas em bytes.
+
+#### 2.5.1 A entrada da expansão do HKDF
+
+Com o tamanho de saída L = 32 bytes, que é igual ao HashLen do SHA-256, a expansão tem N = ceil(L/HashLen) = 1 bloco. Então T(1) = HMAC-SHA-256(PRK, T(0) | info | 0x01), em que T(0) é vazio. A mensagem que o HMAC recebe tem, portanto, a info seguida de um único octeto de contador.
+
+```mermaid
+packet-beta
+  0-23: "info: CryptoNet Lab dh-demo v1 (24 bytes)"
+  24-24: "01"
+```
+
+*Esquema 1 (mensagem do HMAC na expansão do HKDF do laboratório; cada posição do desenho vale 1 byte).* A chave do HMAC é o PRK, e por isso ele não aparece no desenho.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| info | 0 a 23 | 24 bytes | texto de contexto, que liga a chave derivada ao uso ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), seção 3.2) |
+| Contador | 24 | 1 byte | o octeto 0x01 do primeiro (e único) bloco |
+
+#### 2.5.2 A mensagem protegida pelo AES-GCM
+
+A extensão mostra o IV e o texto cifrado com a etiqueta. O comprimento do texto cifrado depende da mensagem, e o desenho mostra um trecho de 20 bytes.
+
+```mermaid
+packet-beta
+  0-11: "IV (12 bytes)"
+  12-31: "Texto cifrado (variável)"
+  32-47: "Etiqueta (16 bytes)"
+```
+
+*Esquema 2 (mensagem do laboratório protegida com o AES-256-GCM; cada posição do desenho vale 1 byte).* O laboratório exibe o IV à parte e o texto cifrado já com a etiqueta no fim.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 11 | 12 bytes | valor único por mensagem, sorteado pelo laboratório |
+| Texto cifrado | 12 a 31 | igual ao da mensagem | o texto claro combinado com o fluxo de chaves do modo contador |
+| Etiqueta de autenticação | 32 a 47 | 16 bytes (128 bits) | detecta qualquer alteração do IV ou do texto cifrado |
+
+A chave do AES-GCM é a saída do HKDF, e **não o próprio K**. O detalhe do modo GCM está na fundamentação do laboratório de AES.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Trocar A e B sem autenticar | o homem do meio estabelece um segredo com cada lado e lê o tráfego | nada liga A ou B a uma identidade | autenticar a troca, por exemplo com uma assinatura sobre os parâmetros, como o TLS faz com os ServerDHParams | [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), seção 3 |
+| Módulo p pequeno | a busca exaustiva por a (no máximo p - 2 tentativas) acha o expoente e, com ele, K | o logaritmo discreto é fácil em grupos minúsculos | grupos nomeados de 2048 bits ou mais, ou curvas elípticas | [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919); [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), Apêndice D |
+| Módulo que não é primo seguro | o grupo tem subgrupos pequenos, o que facilita ataques | a ordem do grupo tem fatores pequenos | usar grupos de primo seguro, como os da [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919) | [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), introdução e seção 5.1 |
+| Não validar o valor público do par | um par malicioso força K a um conjunto pequeno de valores | valores como 1 ou p - 1 geram subgrupos de 1 ou 2 elementos | verificar 1 < Y < p - 1 ([RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), seção 5.1); a [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) (seção 5.6.2.3) pede 2 ≤ y ≤ p - 2 na validação parcial e y^q mod p = 1 na validação completa | [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), seção 5.1; [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), seção 5.6.2.3 |
+| Usar K diretamente como chave | K não é uniformemente aleatório | g^(xy) é um elemento do grupo, e não uma sequência de bits uniforme | derivar a chave com o HKDF (a etapa de extração não deve ser pulada) | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), seção 3.3; [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), seção 5.8 |
+| HKDF sem sal e com info genérico | menos independência entre usos diferentes da mesma entrada | o sal reforça a extração, e o info separa os contextos | usar sal e info específico do protocolo (o laboratório usa sal de zeros e um info fixo) | [RFC 5869](https://www.rfc-editor.org/rfc/rfc5869), seções 3.1 e 3.2 |
+| Reusar o expoente privado | quem o descobrir decifra todas as sessões; perde-se o sigilo futuro | a chave efêmera deveria viver uma só troca | gerar um par novo a cada troca e apagar o expoente logo após o uso | [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), seção 5.6.3.3; [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), seção 8.8 |
+| Segredo K igual a 1 ou a p - 1 | o resultado cai em um subgrupo trivial | o valor público do par é malformado | rejeitar o valor e descartar os intermediários | [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), seção 5.7.1.1 |
+| Implementação que não é de tempo constante | vazamento do expoente por medição de tempo | a exponenciação modular depende do expoente | exponenciação em tempo constante | [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919), seção 8.6 |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Troca de chaves:** as etapas do protocolo com os valores de Alice, de Bob e de Eva, e o botão de força bruta, com o qual Eva descobre o expoente testando todos os valores.
+- **Homem do meio:** Eva envia E = g^e mod p aos dois lados, e o laboratório mostra os dois segredos distintos (K_AE e K_EB), que Eva também calcula.
+- **Derivação de chave (extensão):** o K de cada lado entra no HKDF-SHA-256, e a chave derivada cifra uma mensagem com o AES-256-GCM, com o IV e a etiqueta.
+
+Cenários recomendados, nesta ordem:
+
+1. **Acordo com Eva observando:** p = 23, g = 5, a = 6, b = 15. Confira A = 8, B = 19 e K = 2 nos dois lados.
+2. **Força bruta de Eva:** em p = 23, a busca acha o expoente em poucas tentativas. Repita com p = 2027 e compare o número de tentativas.
+3. **Homem do meio:** com o expoente de Eva igual a 13, Alice e Bob terminam com K_AE = 18 e K_EB = 7, diferentes entre si e conhecidos por Eva.
+4. **Derivação de chave:** derive a chave com o HKDF e cifre uma mensagem com o AES-GCM. A chave derivada tem 256 bits, mas, como K tem só 22 valores possíveis em p = 23, a chave só tem essa entropia: testar todos os valores de K recupera a chave.
+
+### 2.8 Limites do modelo
+
+- Os grupos têm no máximo 30 bits (p ≤ 1.000.000.000): nenhum valor do laboratório oferece segurança, e os grupos de 2048 bits da [RFC 7919](https://www.rfc-editor.org/rfc/rfc7919) não estão no laboratório.
+- O laboratório trata só do acordo de chaves por corpo finito. O ECDH sobre curvas elípticas está no laboratório de ECDH e assinaturas.
+- O HKDF usa um sal de zeros e um info fixo, para que o resultado seja reproduzível. A conversão do segredo K em bytes é feita sem zeros à esquerda; a conversão de inteiro em bytes do [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) (Apêndice C.1) não foi consultada.
+- A extensão com HKDF e AES-GCM usa a Web Crypto do navegador (operação real), mas sobre um segredo de poucos bits.
+- Não foram consultados a [RFC 3526](https://www.rfc-editor.org/rfc/rfc3526) (grupos MODP do IKE), o [SP 800-56C Rev. 2](https://csrc.nist.gov/pubs/sp/800/56/c/r2/final) e o texto do [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) sobre a primeira condição de rejeição do segredo z (o símbolo de comparação se perdeu na extração do PDF).
+- A implementação é didática, sem proteção contra canal lateral, e não deve proteger dados reais.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -288,15 +404,21 @@ Significado e finalidade das siglas usadas neste documento.
 
 | Sigla | Significado | Para que serve |
 | --- | --- | --- |
+| **AES** | Advanced Encryption Standard, padrão de criptografia avançado | cifra de bloco de 128 bits com chaves de 128, 192 ou 256 bits, padronizada no [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) |
 | **AES-GCM** | AES no modo Galois/Counter | cifra autenticada de uso corrente no TLS e em armazenamento: cifra e detecta alteração com a mesma chave |
 | **DH** | Diffie-Hellman | troca de chaves em que as duas partes chegam ao mesmo segredo sem enviá-lo pela rede |
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
+| **ECDH** | Elliptic Curve Diffie-Hellman, Diffie-Hellman em curvas elípticas | acordo de chaves que obtém o mesmo segredo compartilhado com chaves bem menores que as do DH clássico |
 | **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
+| **GCM** | Galois/Counter Mode, modo de Galois com contador | modo de operação que cifra em modo contador e autentica com um hash universal; é um modo AEAD ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)) |
 | **HKDF** | HMAC-based Key Derivation Function, função de derivação de chaves baseada em HMAC | extrai e expande um segredo em várias chaves independentes ([RFC 5869](https://www.rfc-editor.org/rfc/rfc5869)) |
+| **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
 | **IEEE** | Institute of Electrical and Electronics Engineers | entidade profissional que publica padrões e periódicos, como o IEEE Transactions on Information Theory |
+| **IV** | Initialization Vector, vetor de inicialização | valor que torna distintas duas cifragens com a mesma chave; em geral público, mas único ou imprevisível conforme o modo |
 | **MITM** | Man-in-the-Middle, homem do meio | ataque em que Eva se interpõe entre Alice e Bob e retransmite ou altera as mensagens |
 | **NIST** | National Institute of Standards and Technology, Instituto Nacional de Padrões e Tecnologia (EUA) | publica os padrões criptográficos federais americanos, como os FIPS e as SP 800 |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
 | **SHA-256** | Secure Hash Algorithm, saída de 256 bits | hash da família SHA-2 de uso mais comum |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 | **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |

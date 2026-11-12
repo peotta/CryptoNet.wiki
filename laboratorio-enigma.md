@@ -94,6 +94,82 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: caminho do sinal na Enigma I.
 
+### 2.2 O problema que a Enigma resolve
+
+As cifras de substituição simples e de Vigenère caem pela estatística. A **Enigma** é uma máquina eletromecânica que cifra **tecla a tecla**, e a **cada tecla muda a substituição**: o alfabeto de cifra que vale para a primeira letra não vale para a segunda. Com três rotores que giram, o período antes de a posição se repetir é de 26 × 25 × 26 = 16.900 teclas (por causa do passo duplo, ver adiante), muito maior que as mensagens da época.
+
+O sinal da tecla atravessa o painel de plugues, três rotores, o **refletor** e volta pelos mesmos rotores. Isso dá duas propriedades importantes:
+
+- a máquina é **recíproca**: se a tecla A leva a B, na mesma posição a tecla B leva a A, então **decifrar é cifrar de novo** com a mesma configuração;
+- uma letra **nunca é cifrada nela mesma**. É a fraqueza que Eva explora.
+
+Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma para a Enigma. A descrição segue o código do laboratório (Enigma I do Exército alemão, com os rotores I a V e os refletores B e C), e as ligações dos rotores não foram conferidas contra uma fonte primária.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Rotores | 3, escolhidos entre os 5 (I a V), todos diferentes | 5 × 4 × 3 = 60 ordens possíveis |
+| Entalhes dos rotores | I: Q; II: E; III: V; IV: J; V: Z | o rotor à esquerda avança quando este passa pela letra do entalhe |
+| Refletores | B ou C | |
+| Posições iniciais | 3 letras, uma por rotor | 26³ = 17.576 |
+| Anéis (*Ringstellung*) | 3 letras | o laboratório conta 26 × 26 = 676 combinações, porque o anel do rotor da esquerda é redundante |
+| Painel de plugues | até 10 pares de letras, sem repetir letra | 150.738.274.937.250 maneiras de escolher 10 pares |
+| Chaves (sem os anéis) | 60 × 17.576 × 150.738.274.937.250 = 158.962.555.217.826.360.000 | cerca de 1,59 × 10²⁰ |
+| Chaves (com os anéis) | 107.458.687.327.250.619.360.000 | cerca de 1,07 × 10²³ |
+
+### 2.4 O algoritmo
+
+**A cada tecla**, nesta ordem:
+
+1. os rotores avançam (regra abaixo);
+2. o sinal passa pelo painel de plugues, pelo rotor da direita, pelo do meio, pelo da esquerda, pelo refletor, e volta pelos rotores da esquerda, do meio e da direita;
+3. o sinal passa de novo pelo painel de plugues, e a lâmpada acende com a letra cifrada.
+
+**A regra de avanço.** O rotor da direita avança a cada tecla. O do meio avança quando o da direita está no seu entalhe. O da esquerda avança quando o do meio está no seu entalhe e, **nesse caso, o rotor do meio avança junto**. Esse é o **passo duplo** do rotor do meio, que o laboratório simula.
+
+**Exemplo.** Com os rotores I, II e III, refletor B, posições AAA, anéis AAA e sem plugues, a primeira tecla A avança os rotores para AAB, e a letra cifrada é B. O texto AAAAA vira BDZGO (o que também mostra que uma letra **pode** ser cifrada em letras diferentes, e nunca nela mesma). Digitar BDZGO com a mesma configuração devolve AAAAA, porque a máquina é recíproca.
+
+### 2.5 A fraqueza do refletor e o texto provável
+
+Como nenhuma letra é cifrada nela mesma, Eva pode usar um **texto provável** (*crib*): uma palavra que ela supõe que aparece na mensagem, como RELATORIO. Em cada alinhamento da palavra contra o texto cifrado, se alguma letra do texto provável coincide com a letra cifrada da mesma posição, **esse alinhamento é impossível**. Isso reduz as hipóteses, mas, sozinho, **não lê a mensagem**. O laboratório de Enigma e Bombe usa esse texto provável para uma busca automática.
+
+### 2.6 O formato dos dados
+
+A Enigma não define formato de mensagem nem campos em bits. A **configuração do dia** é o dado que as duas pontas compartilham: ordem dos rotores, refletor, anéis, posições iniciais e pares do painel de plugues (por exemplo, "AV BS CG DL FU HZ IN KM OW RX"). O laboratório mostra, tecla a tecla, o caminho do sinal por dez etapas, o avanço dos rotores e a letra cifrada.
+
+### 2.7 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Achar que a Enigma é segura por ter muitas chaves | o número de chaves não basta contra a criptoanálise | a estrutura da máquina deixa pistas, como a letra que nunca é cifrada nela mesma | projeto sem essa propriedade | laboratório |
+| Mensagens com texto previsível (relatórios padronizados) | Eva escolhe um texto provável com boas chances | o texto provável descarta alinhamentos | variar o texto e evitar fórmulas fixas | laboratório |
+| Reutilizar a configuração do dia em muitas mensagens | Eva reúne mais texto cifrado da mesma configuração | a configuração é a mesma | trocar a configuração com frequência | laboratório (conceito) |
+| Poucos plugues | menos chaves | o painel contribui com a maior parte do espaço de chaves | usar o número máximo de pares | laboratório |
+| Rotores repetidos ou plugues repetidos | a configuração é inválida | a regra da máquina exige rotores diferentes e letras distintas nos plugues | o laboratório valida a configuração | laboratório (função `validateConfig`) |
+| Confiar na integridade | Bob decifra um texto adulterado sem perceber | a máquina não detecta alteração | autenticação (laboratório de hash e HMAC) | laboratório (Eva altera uma letra) |
+
+### 2.8 O que cada parte do laboratório mostra
+
+- **Alice, Bob e Eva:** Alice e Bob ajustam a configuração do dia, Alice digita a mensagem, Bob digita a cifra e recupera o texto (reciprocidade), e Eva descarta alinhamentos do texto provável pela coincidência de letras. Eva também altera uma letra do texto cifrado, e Bob não percebe.
+
+Cenário recomendado: **Cifragem, reciprocidade e texto provável**, com os rotores I, II e III, refletor B, posições KLM, 10 plugues e o texto provável RELATORIO.
+
+1. Acompanhe o caminho do sinal em uma tecla e o avanço dos rotores.
+2. Digite a cifra na mesma configuração e confira que o texto original volta.
+3. Veja os alinhamentos de RELATORIO que o laboratório descarta por coincidência de letras.
+
+### 2.9 Limites do modelo
+
+- É uma cifra histórica e não oferece segurança.
+- O modelo cobre a Enigma I (três rotores, anéis e plugues). Não simula as variantes navais com quatro rotores.
+- O laboratório não reproduz o procedimento de indicadores de mensagem usado na prática, e a Eva do laboratório não quebra a mensagem sozinha com o texto provável: a busca automática está no laboratório de Enigma e Bombe.
+- O texto é normalizado (26 letras, sem acentos, números, espaços e pontuação).
+- As ligações dos rotores e dos refletores estão no código como históricas, e não foram conferidas contra uma fonte primária.
+- A atribuição dos nomes (Rejewski, Turing e Welchman) e o uso operacional da máquina não foram conferidos.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -193,5 +269,7 @@ Significado e finalidade das siglas usadas neste documento.
 | --- | --- | --- |
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
 | **GCM** | Galois/Counter Mode, modo de Galois com contador | modo de operação que cifra em modo contador e autentica com um hash universal; é um modo AEAD ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)) |
+| **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
+| **IV** | Initialization Vector, vetor de inicialização | valor que torna distintas duas cifragens com a mesma chave; em geral público, mas único ou imprevisível conforme o modo |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 

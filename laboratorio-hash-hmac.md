@@ -105,6 +105,129 @@ sequenceDiagram
 
 *Figura 2.1.3 (sequência).* Autenticação por desafio e resposta com HMAC.
 
+### 2.2 O problema que o hash e o HMAC resolvem
+
+Uma **função hash** transforma uma mensagem de qualquer tamanho em um resumo de tamanho fixo. As famílias SHA-1 e SHA-2 estão na [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final). O hash sozinho não usa chave: quem altera uma mensagem recalcula o resumo sem dificuldade, e por isso ele detecta alterações acidentais, mas não autentica a origem. O **HMAC** (*keyed-Hash Message Authentication Code*) combina uma função hash com uma chave secreta compartilhada para produzir uma etiqueta de autenticação. Está definido na [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104) e na [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final). Nenhum dos dois **cifra**: a mensagem continua em claro. Os objetivos de aprendizagem estão na Seção 1.
+
+### 2.3 Parâmetros e tamanhos
+
+Os valores abaixo são os do laboratório, que usa SHA-1, SHA-256, SHA-384 e SHA-512 ([FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), Figura 1; para o HMAC, B é o tamanho do bloco da função hash, em bytes, e L é o tamanho da saída, em bytes).
+
+| Algoritmo | Bloco (bits) | Palavra (bits) | Resumo (bits) | Mensagem máxima (bits) | B (bytes) | L (bytes) |
+| --- | --- | --- | --- | --- | --- | --- |
+| SHA-1 (legado) | 512 | 32 | 160 | menos de 2^64 | 64 | 20 |
+| SHA-256 | 512 | 32 | 256 | menos de 2^64 | 64 | 32 |
+| SHA-384 | 1024 | 64 | 384 | menos de 2^128 | 128 | 48 |
+| SHA-512 | 1024 | 64 | 512 | menos de 2^128 | 128 | 64 |
+
+A [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) (seção 4) confirma, nos seus vetores de teste, que o bloco do SHA-384 e do SHA-512 tem 128 bytes e o do SHA-224 e do SHA-256 tem 64 bytes. Parâmetros do HMAC ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), seções 2, 3 e 5):
+
+| Parâmetro | Valor |
+| --- | --- |
+| ipad (interno) | o byte 0x36 repetido B vezes |
+| opad (externo) | o byte 0x5C repetido B vezes |
+| Chave K | de qualquer tamanho; se maior que B, é primeiro reduzida pela função hash a L bytes |
+| Chave mínima recomendada | L bytes; menos que isso é fortemente desaconselhado, pois diminui a segurança |
+| Saída | L bytes (a etiqueta completa) |
+| Saída truncada | os t bits da esquerda, com t pelo menos metade do resumo e pelo menos 80 bits (recomendação da [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104); a [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) remete ao [SP 800-107](https://csrc.nist.gov/pubs/sp/800/107/r1/final), que não foi consultado) |
+
+### 2.4 O formato dos dados
+
+O hash e o HMAC trabalham sobre blocos de tamanho fixo. Os desenhos mostram o que as normas definem para a entrada: a mensagem preenchida pela função hash, a chave ajustada ao bloco e a entrada da passagem externa do HMAC. Cada linha do desenho tem 32 bits, e um campo com mais de 32 bits ocupa várias linhas, com o rótulo repetido em cada uma.
+
+#### 2.4.1 A mensagem preenchida (SHA-256)
+
+Antes do cálculo, a mensagem recebe um bit 1, depois zeros e, por fim, o comprimento da mensagem em 64 bits, de modo que o total seja múltiplo de 512 bits ([FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), seção 5.1.1). A norma usa como exemplo a mensagem "abc", de 24 bits, que vira um único bloco de 512 bits, com 423 bits zero.
+
+```mermaid
+packet-beta
+  0-23: "Mensagem abc (24 bits)"
+  24: "1"
+  25-447: "423 bits zero"
+  448-511: "Comprimento da mensagem (64 bits)"
+```
+
+*Esquema 1 (bloco de 512 bits do SHA-256 para a mensagem "abc").* O número k de bits zero é a menor solução não negativa de comprimento + 1 + k = 448 (módulo 512). No SHA-384 e no SHA-512, o bloco é de 1024 bits, o módulo é 896 e o comprimento ocupa 128 bits (seção 5.1.2).
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Mensagem abc | 0 a 23 | 24 bits | os três bytes da mensagem de exemplo |
+| 1 | 24 | 1 bit | bit 1 que marca o fim da mensagem |
+| Zeros | 25 a 447 | 423 bits | preenchimento até 448 bits |
+| Comprimento da mensagem | 448 a 511 | 64 bits | tamanho da mensagem original, em bits (aqui, 24) |
+
+#### 2.4.2 A chave ajustada ao bloco (K0)
+
+Se a chave é menor que o bloco B, completa-se com zeros até B bytes. A [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104) (seção 2) dá o exemplo de uma chave de 20 bytes com B = 64, que recebe 44 bytes 0x00. Se a chave é maior que B, ela é primeiro reduzida pelo hash e o resultado é completado com zeros ([FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final), seção 4, passo 2).
+
+```mermaid
+packet-beta
+  0-159: "Chave K (20 bytes)"
+  160-511: "44 bytes 0x00 (preenchimento)"
+```
+
+*Esquema 2 (chave de 20 bytes ajustada a um bloco de 64 bytes).* O resultado, K0, tem sempre B bytes e é o que entra nas duas passagens do HMAC. A [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) chama de K0 a chave depois do pré-processamento.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Chave K | 0 a 159 | 20 bytes (160 bits) | a chave secreta compartilhada |
+| Preenchimento | 160 a 511 | 44 bytes (352 bits) | zeros que completam o bloco de 64 bytes |
+
+#### 2.4.3 A entrada da passagem externa do HMAC-SHA-256
+
+O HMAC calcula `HMAC(K, texto) = H((K0 XOR opad) || H((K0 XOR ipad) || texto))` ([FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final), seção 4, passos 1 a 9). A passagem interna aplica H ao bloco K0 XOR ipad seguido do texto. A passagem externa aplica H ao bloco K0 XOR opad seguido do resultado da passagem interna, e a saída é a etiqueta.
+
+```mermaid
+packet-beta
+  0-511: "K0 XOR opad (B = 64 bytes)"
+  512-767: "H((K0 XOR ipad) || texto) (L = 32 bytes)"
+```
+
+*Esquema 3 (entrada da passagem externa do HMAC-SHA-256).* Os 512 primeiros bits são o bloco da chave combinado com o opad, e os 256 bits seguintes são o resumo da passagem interna. A saída de H sobre essa entrada, com 256 bits, é a etiqueta.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| K0 XOR opad | 0 a 511 | 64 bytes (512 bits) | a chave ajustada, combinada por XOR com o byte 0x5C repetido |
+| Resultado da passagem interna | 512 a 767 | 32 bytes (256 bits) | H((K0 XOR ipad) concatenado com o texto) |
+
+### 2.5 Do bloco ao resumo: como o hash é calculado
+
+As funções SHA-1 e SHA-2 são **iterativas**: processam a mensagem preenchida bloco a bloco ([FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final), seções 5 e 6), e a [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104) (seção 2) descreve essa estrutura como a iteração de uma função de compressão básica sobre blocos de dados. O laboratório usa a implementação do navegador (Web Crypto) para o hash e mostra o resultado, sem reproduzir a função de compressão. O que o laboratório visualiza é o **efeito avalanche**: ao inverter um bit da entrada, cerca de metade dos bits do resumo muda. Na Parte A, ele inverte um bit de uma mensagem e destaca os bits que diferem, e uma medição estatística repete o teste em 100 mensagens aleatórias de 32 bytes.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar o hash sozinho como autenticação | quem altera a mensagem recalcula o resumo, e o receptor não percebe | o hash não depende de segredo | usar o HMAC, que depende da chave K | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104); laboratório |
+| Chave menor que L bytes | a segurança do HMAC diminui | menos bits para o atacante adivinhar | chave de pelo menos L bytes | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), seção 3 |
+| Chave fraca ou nunca renovada | o dano de uma chave exposta cresce | a chave deve ser aleatória e renovada periodicamente | gerar a chave com gerador aleatório criptográfico e renová-la | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), seção 3 |
+| Truncar a etiqueta demais | o atacante tem menos bits a prever | a etiqueta curta é mais fácil de acertar | manter t pelo menos igual à metade do resumo e a 80 bits | [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), seção 5 |
+| Comparar a etiqueta byte a byte e parar no primeiro erro | o tempo da comparação pode revelar quantos bytes iniciais coincidem | a comparação ingênua depende dos dados | comparação em tempo constante (o laboratório usa uma) | prática geral |
+| Usar SHA-1 em novas aplicações | o laboratório o marca como legado | a função está superada | preferir o SHA-256 ou mais | laboratório (a transição do SHA-1 está no [SP 800-131A](https://csrc.nist.gov/pubs/sp/800/131/a/r2/final), não consultado) |
+| Achar que o HMAC cifra | o conteúdo continua legível | o HMAC só autentica | combinar com cifragem, de preferência em um AEAD | [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final); laboratório |
+| Achar que o HMAC prova a autoria perante terceiros | quem tem a chave K também pode gerar etiquetas válidas | a chave é compartilhada entre Alice e Bob | assinatura digital, quando a prova de autoria é necessária | propriedade da chave compartilhada |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Parte A (função hash e efeito avalanche):** a escolha do algoritmo (SHA-1, SHA-256, SHA-384 ou SHA-512) e de dois textos que diferem em um bit. O laboratório mostra os dois resumos, os bits que mudaram e uma medição estatística do efeito avalanche. Há um aviso de que o SHA-1 é legado.
+- **Parte B (HMAC):** a escolha do algoritmo, da chave K e da mensagem, com a opção de Eva alterar a mensagem. O laboratório mostra K0, o bloco K0 XOR ipad, o resumo interno e a etiqueta, e o laboratório confere o resultado com o HMAC da implementação nativa do navegador.
+
+Cenários recomendados, nesta ordem:
+
+1. **Parte A:** inverta um bit e observe que cerca de metade dos bits do resumo muda; faça a medição de 100 mensagens.
+2. **Parte B, sem adulteração:** acompanhe as duas passagens e veja Bob recalcular a mesma etiqueta.
+3. **Parte B, com Eva alterando a mensagem:** Eva não conhece K, e as etiquetas diferem, de modo que Bob rejeita a mensagem.
+4. **Parte B, chave maior que o bloco:** use uma chave com mais bytes que B e veja que K0 vem do hash da chave.
+
+### 2.8 Limites do modelo
+
+- O hash é calculado pela Web Crypto (SHA-1, SHA-256, SHA-384 e SHA-512). O laboratório não implementa a função de compressão, o SHA-224 nem as variantes SHA-512/224 e SHA-512/256 da [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final).
+- O HMAC é reconstruído passo a passo sobre o hash e conferido com o HMAC nativo do navegador. Os vetores de teste da [RFC 4231](https://www.rfc-editor.org/rfc/rfc4231) não foram consultados nesta fundamentação além da confirmação do tamanho do bloco.
+- O laboratório calcula a etiqueta completa, sem truncamento.
+- A [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104) foi atualizada pela [RFC 6151](https://www.rfc-editor.org/rfc/rfc6151) (considerações de segurança do MD5 e do HMAC-MD5), e o laboratório não usa o MD5.
+- A [FIPS 198-1](https://csrc.nist.gov/pubs/fips/198-1/final) segue vigente, mas o NIST anunciou em 2025 a intenção de retirá-la e mover o conteúdo para o [SP 800-224](https://csrc.nist.gov/pubs/sp/800/224/ipd) (rascunho). O [SP 800-224](https://csrc.nist.gov/pubs/sp/800/224/ipd) e o [SP 800-107](https://csrc.nist.gov/pubs/sp/800/107/r1/final) não foram consultados.
+- O aviso do laboratório de que o SHA-1 sofreu colisões práticas em 2017 vem do texto do laboratório e não foi verificado nesta fundamentação.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -205,6 +328,7 @@ Significado e finalidade das siglas usadas neste documento.
 
 | Sigla | Significado | Para que serve |
 | --- | --- | --- |
+| **AEAD** | Authenticated Encryption with Associated Data, cifra autenticada com dados associados | cifra que protege o sigilo e a integridade juntos e também autentica dados que ficam em claro, como cabeçalhos |
 | **AES-GCM** | AES no modo Galois/Counter | cifra autenticada de uso corrente no TLS e em armazenamento: cifra e detecta alteração com a mesma chave |
 | **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
 | **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
@@ -216,4 +340,5 @@ Significado e finalidade das siglas usadas neste documento.
 | **SHA-256** | Secure Hash Algorithm, saída de 256 bits | hash da família SHA-2 de uso mais comum |
 | **SHA-512** | Secure Hash Algorithm, saída de 512 bits | hash da família SHA-2 com palavras de 64 bits |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
+| **XOR** | Exclusive OR, ou exclusivo | operação bit a bit que combina o texto claro com o fluxo de chave e é a sua própria inversa |
 

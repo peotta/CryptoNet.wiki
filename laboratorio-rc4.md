@@ -106,6 +106,120 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: KSA e PRGA.
 
+### 2.2 O problema que o RC4 resolve (e por que deixou de ser usado)
+
+O RC4 (Rivest, 1987) é uma **cifra de fluxo**: a partir da chave, gera um fluxo de bytes de aparência aleatória, que é combinado por XOR (*exclusive or*) com o texto claro. Tem um estado de 256 bytes e dispensa multiplicações, o que o tornou comum no WEP, no SSL e no TLS. Hoje está abandonado. A [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) (seção 3) afirma que o RC4 não atende aos critérios básicos de um algoritmo de cifragem, porque a saída é distinguível de aleatória, e que o seu uso em novas especificações é desaconselhado. A [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465) (seção 2) proíbe as suítes RC4 no TLS, e a [RFC 8758](https://www.rfc-editor.org/rfc/rfc8758) descontinua o RC4 no SSH. Estudá-lo mostra, de forma enxuta, o que uma cifra de fluxo é e por que um bom projeto exige nonce, fluxo sem vieses e autenticação. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre a norma do algoritmo.** O RC4 não tem uma norma própria: não há RFC nem FIPS que o especifique. A [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465) (seção 1) o descreve citando um livro, *Applied Cryptography*, de B. Schneier. A [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) só traz **vetores de teste** (chaves de 40, 56, 64, 80, 128, 192 e 256 bits, com deslocamentos de 0 a 4096 bytes no fluxo). Por isso, o algoritmo abaixo é a descrição **implementada no laboratório** (`src/crypto/rc4.ts`), cuja saída é conferida com a [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) (chave 0x0102030405, deslocamentos 0 e 240).
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Estado S | 256 bytes | uma permutação dos valores de 0 a 255 |
+| Chave | 1 a 256 bytes (no laboratório) | a [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) usa chaves de 40 a 256 bits nos seus vetores |
+| Saída | 1 byte por passo | o fluxo de chaves tem o tamanho da mensagem |
+| Nonce ou IV | não existe no algoritmo | quem precisa de um valor por mensagem o junta à chave (como o WEP) |
+| Descarte inicial (RC4-drop[n]) | n bytes do início do fluxo são jogados fora | o laboratório oferece n = 0 e n = 256 |
+| Chave por quadro no WEP (laboratório) | IV de 24 bits (3 bytes) mais a chave raiz de 40 bits (5 bytes), ou seja, 64 bits | o IV vai em claro |
+| Espaço de IVs do WEP | 2^24 = 16.777.216 valores | pequeno: os IVs se repetem em uma rede movimentada |
+
+O descarte do início do fluxo existe porque os primeiros bytes têm vieses. A [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) (seção 1) diz que os avanços da criptoanálise sugerem descartar as partes iniciais da saída, e que o deslocamento de 1536 bytes corresponde à recomendação da [RFC 4345](https://www.rfc-editor.org/rfc/rfc4345).
+
+### 2.4 O algoritmo: KSA e PRGA
+
+O RC4 tem duas fases. A **KSA** (*Key-Scheduling Algorithm*) embaralha o estado com a chave. A **PRGA** (*Pseudo-Random Generation Algorithm*) gera um byte do fluxo por passo, trocando dois elementos do estado.
+
+| Fase | Passos | Quantas vezes |
+| --- | --- | --- |
+| KSA, início | S[i] = i, para i de 0 a 255; j = 0 | uma vez |
+| KSA, laço | j = (j + S[i] + K[i mod tamanho da chave]) mod 256; troca S[i] com S[j] | para i de 0 a 255 |
+| PRGA, início | i = 0; j = 0 | uma vez |
+| PRGA, passo | i = (i + 1) mod 256; j = (j + S[i]) mod 256; troca S[i] com S[j]; t = (S[i] + S[j]) mod 256; o byte do fluxo é S[t] | uma vez por byte |
+
+Cada byte da mensagem é combinado por XOR com o byte correspondente do fluxo, e a decifragem é a mesma operação. O laboratório mostra o estado depois de cada troca, tanto na KSA quanto na PRGA.
+
+### 2.5 O formato dos dados
+
+O RC4 não define formato de mensagem, e o estado de 256 bytes é grande demais para um desenho de bits. O que tem formato é a **chave por quadro do WEP**, que o laboratório modela na Parte B. O formato do quadro WEP do padrão IEEE 802.11 (campos como o identificador de chave e o ICV, *Integrity Check Value*) **não foi consultado nesta fundamentação**, porque o texto do padrão não está disponível aqui: os desenhos abaixo mostram apenas o que o laboratório implementa.
+
+#### 2.5.1 A chave do RC4 em cada quadro do WEP (disposição do laboratório)
+
+No modelo do laboratório, o remetente escolhe um IV de 24 bits, que viaja em claro, e forma a chave do RC4 concatenando o IV com a chave raiz de 40 bits compartilhada (`wepKey`, em `src/crypto/rc4.ts`).
+
+```mermaid
+packet-beta
+  0-23: "IV (24 bits)"
+  24-63: "Chave raiz K (40 bits)"
+```
+
+*Esquema 1 (chave de 64 bits do RC4 no laboratório).* A chave raiz ocupa as posições 24 a 63, e por isso o desenho a mostra atravessando duas linhas, com o rótulo repetido em cada uma. Eva vê o IV de cada quadro, e os 5 bytes seguintes são o que ela quer descobrir.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 23 | 24 bits (3 bytes) | valor escolhido pelo remetente; transmitido em claro com o quadro |
+| Chave raiz K | 24 a 63 | 40 bits (5 bytes) | segredo compartilhado entre a estação e o ponto de acesso |
+
+#### 2.5.2 O quadro WEP do laboratório
+
+O laboratório transmite o IV em claro seguido do quadro cifrado. O quadro em claro começa pelo cabeçalho LLC/SNAP `AA AA 03 00 00 00`, que o laboratório considera presente em todo quadro IP no 802.11 (premissa do laboratório, `flows.ts`), e continua com o conteúdo. O modelo **não** inclui o ICV nem o identificador de chave.
+
+```mermaid
+packet-beta
+  0-23: "IV (24 bits, em claro)"
+  24-71: "Cabeçalho LLC/SNAP cifrado (48 bits)"
+  72-127: "Conteúdo cifrado (variável)"
+```
+
+*Esquema 2 (quadro WEP no laboratório).* O comprimento do conteúdo é variável, e o desenho mostra apenas um trecho de 56 bits. O primeiro byte cifrado é o C0, e o claro correspondente é sempre 0xAA.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 23 | 24 bits | entra na chave do RC4 e é visível a Eva |
+| Cabeçalho LLC/SNAP cifrado | 24 a 71 | 48 bits (6 bytes) | os 6 bytes iniciais do quadro, que valem AA AA 03 00 00 00 antes de cifrar |
+| Conteúdo cifrado | 72 em diante | variável | restante do quadro, cifrado com o mesmo fluxo |
+
+### 2.6 O ataque FMS ao WEP, em nível conceitual
+
+O ataque leva o nome dos autores do artigo de Fluhrer, Mantin e Shamir (*Weaknesses in the Key Scheduling Algorithm of RC4*, SAC 2001, citado na [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465) como [FLU]). O conteúdo do artigo não foi consultado nesta fundamentação, e o texto a seguir descreve o ataque **como o laboratório o implementa**: Eva sabe que o primeiro byte do claro é 0xAA, obtém o primeiro byte do fluxo por XOR com o primeiro byte cifrado, e **vota** em um valor para cada byte da chave, usando os IVs da forma (B + 3, 255, X). O código do laboratório (`fmsVotes`) afirma que cerca de 5% desses pacotes revelam o byte da chave. Com votos suficientes, o candidato mais votado é o byte correto, e a busca exaustiva de 2^40 chaves é evitada.
+
+Sem esse efeito, a chave raiz de 40 bits só poderia ser recuperada testando até 1.099.511.627.776 chaves. O laboratório mostra quantos quadros Eva colhe e quantas chaves ela testa na conferência, para comparar com esse número.
+
+### 2.7 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar o RC4 em protocolos novos | a saída é distinguível de aleatória | o fluxo tem vieses estatísticos | usar um AEAD, como o AES-GCM ou o ChaCha20 com Poly1305 | [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229), seção 3; [RFC 8439](https://www.rfc-editor.org/rfc/rfc8439) |
+| Negociar suítes RC4 no TLS | a RFC proíbe: clientes não devem oferecê-las e servidores não devem escolhê-las | o RC4 deixou de oferecer segurança suficiente no TLS | desativar o RC4 nos servidores e nos clientes | [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465), seção 2 |
+| Usar o RC4 no SSH (arcfour) | descontinuado: a [RFC 4345](https://www.rfc-editor.org/rfc/rfc4345) passou a Histórica | as cifras arcfour não devem ser usadas | usar cifras atuais do SSH | [RFC 8758](https://www.rfc-editor.org/rfc/rfc8758) |
+| Não descartar o início do fluxo | os primeiros bytes têm vieses que revelam informação | a PRGA começa de um estado ainda pouco misturado | descartar os primeiros bytes (RC4-drop[n]), ou abandonar o RC4 | [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229), seção 1 |
+| Chave formada por um IV visível seguido da chave secreta (WEP) | a chave raiz pode ser recuperada por votação, sem busca exaustiva | o IV é conhecido e curto, e os IVs fracos se repetem | derivar uma chave nova por mensagem com uma função de derivação, e não concatenar o IV à chave (prática geral) | artigo FMS, referência [FLU] da [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465) |
+| Reusar o fluxo de chaves (a mesma chave e nenhum nonce) | o XOR das duas cifras é o XOR dos dois textos claros | o RC4 não tem nonce | chave nova por mensagem, ou um AEAD com nonce único | propriedade da cifra de fluxo |
+| Confiar apenas na cifragem | a cifra pode ser alterada em trânsito, bit a bit, sem que Bob perceba | o XOR é maleável e o RC4 não autentica | autenticação da mensagem (AEAD) | Parte B do laboratório |
+| Cabeçalho do quadro conhecido | Eva tem texto claro conhecido sem precisar adivinhar | todo quadro começa por um cabeçalho fixo | não depender de segredo de cabeçalho; cifra sem vieses no início do fluxo | premissa do laboratório |
+
+### 2.8 O que cada parte do laboratório mostra
+
+- **Parte A (KSA e PRGA troca por troca):** a chave em hexadecimal, a KSA com 256 passos e a PRGA, byte a byte. Uma verificação compara a saída com um vetor conhecido.
+- **Parte B (chave de sessão e WEP):** no cenário da chave de sessão, Alice cifra e Bob decifra com uma chave de 16 bytes, com a opção de descartar os primeiros 256 bytes do fluxo e a de Eva inverter um bit da cifra. No cenário do WEP, Alice usa IV mais chave raiz de 40 bits, Eva colhe quadros e recupera a chave por votação, conferindo-a por busca restrita.
+- **Parte C (vieses e situação atual):** a medida do viés do segundo byte do fluxo, e a linha do tempo do abandono do RC4.
+
+Cenários recomendados, nesta ordem:
+
+1. **Parte A:** uma chave curta (a do vetor), com os 256 passos da KSA e depois a PRGA. Compare a saída com o vetor.
+2. **Parte B, chave de sessão sem adulteração:** a cifra não mostra padrão a Eva.
+3. **Parte B, com adulteração:** o bit invertido por Eva chega a Bob, que não percebe: a cifra de fluxo não detecta alterações.
+4. **Parte B, WEP:** observe quantos quadros Eva colhe e quantas chaves testa, comparando com as 2^40 chaves da busca exaustiva.
+5. **Parte C:** meça o viés do segundo byte, que o resultado conhecido atribui a Mantin e Shamir (citado na [RFC 7465](https://www.rfc-editor.org/rfc/rfc7465) como [MAN]), e compare com a probabilidade de um valor uniforme.
+
+### 2.9 Limites do modelo
+
+- Não há norma do algoritmo: a descrição da KSA e da PRGA é a implementada no laboratório, conferida com os vetores da [RFC 6229](https://www.rfc-editor.org/rfc/rfc6229) (chave 0x0102030405, deslocamentos 0 e 240).
+- O WEP do laboratório é simplificado: chave raiz de 40 bits, IV de 24 bits, cabeçalho LLC/SNAP fixo, sem ICV e sem identificador de chave. O formato real do quadro depende do IEEE 802.11, cujo texto não foi consultado.
+- O ataque FMS é o implementado no laboratório (votação sobre o primeiro byte do fluxo, com IVs da forma B + 3, 255, X). Não foram consultados os artigos originais, e o laboratório não implementa os ataques posteriores ao WEP.
+- O viés do segundo byte é medido por simulação no laboratório. A probabilidade exata e a prova estão no artigo de Mantin e Shamir, que não foi consultado.
+- A implementação é didática, sem proteção contra canal lateral, e não deve proteger dados reais.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -252,6 +366,8 @@ Significado e finalidade das siglas usadas neste documento.
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
 | **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
 | **FMS** | Fluhrer, Mantin e Shamir | ataque de 2001 que recupera a chave do WEP a partir dos primeiros bytes do fluxo de chave do RC4 |
+| **ICV** | Integrity Check Value, valor de verificação de integridade | campo de verificação de integridade do quadro WEP; o modelo do laboratório não o inclui |
+| **IEEE** | Institute of Electrical and Electronics Engineers | entidade profissional que publica padrões e periódicos, como o IEEE Transactions on Information Theory |
 | **IP** | Internet Protocol, protocolo de internet | endereça e encaminha pacotes entre redes, de origem a destino |
 | **IV** | Initialization Vector, vetor de inicialização | valor que torna distintas duas cifragens com a mesma chave; em geral público, mas único ou imprevisível conforme o modo |
 | **KSA** | Key-Scheduling Algorithm, algoritmo de escalonamento de chave | fase do RC4 que embaralha a permutação inicial com a chave |
@@ -260,9 +376,11 @@ Significado e finalidade das siglas usadas neste documento.
 | **PRGA** | Pseudo-Random Generation Algorithm, algoritmo de geração pseudoaleatória | fase do RC4 que produz o fluxo de chave byte a byte |
 | **PTW** | Pyshkin, Tews e Weinmann | ataque de 2007 ao WEP que precisa de bem menos pacotes que o FMS |
 | **RC4** | Rivest Cipher 4 | cifra de fluxo antiga, hoje proibida em protocolos modernos por vieses no fluxo de chaves |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
 | **SAC** | Selected Areas in Cryptography | conferência de criptografia em que foram publicados artigos sobre o RC4 |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 | **SSH** | Secure Shell | protocolo de acesso remoto e de transferência de arquivos com autenticação e cifra |
+| **SSL** | Secure Sockets Layer | protocolo que deu origem ao TLS; suas versões estão obsoletas e proibidas |
 | **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |
 | **USENIX** | Advanced Computing Systems Association (nome histórico: Unix Users Group) | associação que realiza conferências de sistemas e segurança, como o USENIX Security |
 | **UTF-8** | Unicode Transformation Format, 8 bits | codificação de texto Unicode em bytes, compatível com o ASCII |

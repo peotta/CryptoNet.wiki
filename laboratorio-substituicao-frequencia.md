@@ -96,6 +96,76 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: etapas da criptoanálise por frequência.
 
+### 2.2 O problema que a substituição simples resolve (e por que deixou de servir)
+
+O César e a cifra afim têm poucas chaves e caem pela força bruta. A **substituição simples** responde a isso com uma chave muito maior: **qualquer permutação das 26 letras**. Há 26! = 403.291.461.126.605.635.584.000.000 chaves, cerca de 4,03 × 10²⁶, grande demais para testar uma a uma.
+
+O problema é que a cifra **preserva a estrutura da língua**: cada letra clara vira sempre a mesma letra cifrada, e então as frequências do português aparecem no texto cifrado, só que com as letras trocadas. Eva não testa chaves: ela **conta letras** e reconstrói a chave. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma para essa cifra. A descrição segue o código do laboratório, e os livros de referência não foram consultados.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Alfabeto | 26 letras, de A a Z | sem acentos, números nem pontuação |
+| Chave | permutação das 26 letras, escrita como um texto de 26 letras distintas | a primeira letra é a cifra de A, a segunda a de B, e assim por diante |
+| Espaço de chaves | 26! ≈ 4,03 × 10²⁶ | cerca de 88 bits, se as chaves fossem uniformes |
+| Índice de coincidência do português | 0,0745 (valor do laboratório) | probabilidade de duas letras sorteadas do texto serem iguais |
+| Índice de coincidência de um texto aleatório | 1/26 ≈ 0,0385 | todas as letras com a mesma frequência |
+| Reinícios da busca de Eva | 80 | o primeiro parte do palpite por frequência |
+| Corpus de referência | um texto curto em português dentro do código | só estima as frequências dos pares de letras |
+
+### 2.4 O algoritmo
+
+**Cifrar e decifrar.** A cifra substitui cada letra clara pela letra da chave na mesma posição do alfabeto. Decifrar usa a **chave inversa**, que leva cada letra cifrada de volta à clara.
+
+**Exemplo.** Com a chave QWERTYUIOPASDFGHJKLZXCVBNM (as letras na ordem do teclado), A vira Q, B vira W, C vira E, e assim por diante. O texto ATAQUE vira QZQJXT.
+
+**A criptoanálise de Eva** tem três ferramentas, em ordem:
+
+| Ferramenta | O que mede | Para que serve |
+| --- | --- | --- |
+| Índice de coincidência (IC) | IC = soma de n_i·(n_i - 1) sobre n·(n - 1), com n_i a contagem de cada letra | mostra que o texto é uma substituição simples: o IC fica perto do do português, não do aleatório |
+| Palpite por frequência | a letra cifrada mais comum vira a letra mais comum do português, a segunda mais comum vira a segunda, e assim por diante | dá uma chave inicial, quase sempre com vários erros |
+| Refinamento por bigramas | soma, sobre o texto decifrado, do logaritmo da probabilidade de cada **par de letras** (bigrama) no português | permite melhorar a chave trocando duas letras por vez, enquanto o texto ficar mais parecido com português |
+
+O refinamento é uma **subida de encosta** (*hill climbing*): testa as trocas de pares de letras da chave, fica com a melhor e repete até nenhuma troca melhorar. Reinícios com pequenas perturbações evitam parar em um máximo local.
+
+**Por que a frequência sozinha não basta.** As letras de frequência parecida (por exemplo, S, R, N, D e T) trocam de lugar com facilidade, e o palpite por frequência erra várias delas. Os bigramas resolvem esses empates, porque usam o contexto: no português, "QU" aparece muito e "QK" quase nunca.
+
+### 2.5 O formato dos dados
+
+A substituição não define formato de mensagem nem campos em bits. O laboratório mostra a cifragem e a decifragem passo a passo e, depois, a criptoanálise de Eva em duas etapas: a **análise de frequência** e o **refinamento por bigramas**. Nelas, o resultado de Eva é comparado com o texto original.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Achar que 26! chaves protegem a mensagem | Eva quebra a cifra sem testar chaves | o ataque usa a estrutura do texto, não a busca | cifras modernas apagam a estatística da língua (confusão e difusão) | laboratório |
+| Cifrar um texto longo com a mesma chave | quanto mais texto, melhor a estatística de Eva | cada letra clara dá sempre a mesma cifra | mudar a chave a cada mensagem não resolve a estrutura: use uma cifra moderna | laboratório |
+| Manter os espaços entre palavras | as palavras curtas denunciam a chave | "de", "que" e "não" aparecem em quase toda frase | o laboratório normaliza o texto e remove os espaços | laboratório |
+| Assumir que o IC identifica a cifra | o IC só distingue a classe da cifra | o IC de uma substituição simples é o do idioma | o IC mais baixo, perto de 0,0385, indica uma cifra polialfabética (laboratório de Vigenère) | laboratório |
+| Quebrar um texto curto | o refinamento pode não achar a chave | poucas letras dão uma estatística ruim | usar mais texto, ou o ataque de texto claro conhecido | laboratório (limites do modelo) |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Alice, Bob e Eva:** Alice cifra com a chave QWERTY…, Bob decifra, e Eva vê só o texto cifrado. Eva calcula o IC, monta o palpite por frequência e o refina com os bigramas, e o laboratório compara com o texto original.
+
+Cenário recomendado: **Substituição simples e criptoanálise de Eva**, com a chave QWERTY… e um texto de cerca de 500 letras.
+
+1. Compare o IC do texto cifrado com os dois valores de referência.
+2. Veja quantas letras o palpite por frequência acerta.
+3. Veja quantas letras o refinamento com bigramas acerta e compare as duas chaves.
+
+### 2.8 Limites do modelo
+
+- É uma cifra histórica e não oferece segurança.
+- O refinamento usa as estatísticas de um **corpus pequeno** em português: textos muito curtos podem não ser quebrados, e o resultado depende do texto.
+- A criptoanálise é um método heurístico (subida de encosta com reinícios determinísticos), não uma prova de que a chave encontrada é a única possível.
+- O alfabeto é o de 26 letras sem acentos, e o texto é normalizado.
+- Friedman (1922), os livros de referência e o valor do IC do português não foram conferidos em fonte primária.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes

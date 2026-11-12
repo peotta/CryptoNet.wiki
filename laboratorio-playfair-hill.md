@@ -95,6 +95,105 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: regras do Playfair para um par de letras.
 
+### 2.2 O problema que o Playfair e o Hill resolvem
+
+As cifras monoalfabéticas cifram **uma letra por vez**, e por isso as frequências de cada letra sobrevivem. O **Playfair** e o **Hill** cifram **grupos de letras**, e o objetivo é esconder essas frequências. O Playfair cifra **pares** de letras (digrafos), e o Hill cifra **blocos de n letras** com uma multiplicação de matrizes. Como o texto cifrado de cada grupo depende de todas as letras do grupo, a frequência de uma letra isolada deixa de aparecer.
+
+O ganho é pequeno: o Playfair ainda deixa visível a estatística dos pares, e o Hill é **linear**, o que permite resolver a chave com um pouco de texto claro conhecido. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma para essas cifras. A descrição segue o código do laboratório, e os livros de referência não foram consultados.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Playfair | Hill |
+| --- | --- | --- |
+| Unidade cifrada | par de letras (digrafo) | bloco de n letras, com n = 2 ou 3 no laboratório |
+| Alfabeto | 25 letras (J é tratada como I) | 26 letras |
+| Chave | palavra-chave que monta uma grade 5 × 5 | matriz n × n com elementos de 0 a 25 |
+| Condição da chave | a grade tem 25 letras distintas | det da matriz coprimo com 26 (inversível módulo 26) |
+| Espaço de chaves | até 25! ≈ 1,55 × 10²⁵ grades (o número de palavras-chave é bem menor) | 157.248 matrizes 2 × 2 inversíveis módulo 26 (contagem calculada, ver comentário do arquivo) |
+| Preenchimento | letra X entre letras iguais e no fim de um digrafo incompleto (Z no lugar do X, se o X for a letra repetida) | letra X até completar um múltiplo de n |
+| Tamanho do texto cifrado | par; pode ser maior que o claro, por causa dos X inseridos | o mesmo do claro, completado com X |
+
+### 2.4 O algoritmo do Playfair
+
+**A grade.** As letras da palavra-chave, sem repetir e com J = I, ocupam a grade 5 × 5 da esquerda para a direita e de cima para baixo. As demais letras do alfabeto completam a grade em ordem. Com a palavra-chave MONARQUIA, a grade é:
+
+| | 0 | 1 | 2 | 3 | 4 |
+| --- | --- | --- | --- | --- | --- |
+| 0 | M | O | N | A | R |
+| 1 | Q | U | I | B | C |
+| 2 | D | E | F | G | H |
+| 3 | K | L | P | S | T |
+| 4 | V | W | X | Y | Z |
+
+**Preparação.** O texto é dividido em pares. Se as duas letras de um par são iguais, insere-se um X entre elas. Se sobra uma letra no fim, completa-se com X.
+
+**As três regras de cifragem** (a decifragem usa o sentido contrário):
+
+| Caso | Regra | Exemplo (grade acima) |
+| --- | --- | --- |
+| Mesma linha | cada letra é trocada pela vizinha à direita (a linha é circular) | o par "OA" vira "NR" |
+| Mesma coluna | cada letra é trocada pela vizinha abaixo (a coluna é circular) | o par "UE" vira "EL" |
+| Retângulo | cada letra é trocada pela da sua linha na coluna da outra | o par "AT" vira "RS" |
+
+**Exemplo.** O texto ATAQUE vira os pares AT, AQ e UE. Pela grade, AT está no retângulo e vira RS; AQ também e vira MB; UE está na mesma coluna e vira EL. O texto cifrado é RSMBEL.
+
+### 2.5 O algoritmo do Hill
+
+A mensagem é dividida em blocos de n letras, cada bloco é um vetor coluna p de números de 0 a 25, e a cifra é
+
+c = K · p (mod 26).
+
+A decifragem usa a **matriz inversa** módulo 26: p = K⁻¹ · c (mod 26). A inversa é K⁻¹ = det(K)⁻¹ · adj(K) (mod 26), em que adj é a matriz adjunta e det(K)⁻¹ é o inverso do determinante módulo 26. Ela só existe se mdc(det(K), 26) = 1.
+
+**Exemplo (matriz 2 × 2).** Com K = [[3, 3], [2, 5]]: o determinante é 3·5 - 3·2 = 9, e mdc(9, 26) = 1. O inverso de 9 módulo 26 é 3, porque 9 × 3 = 27 = 26 + 1. A adjunta é [[5, -3], [-2, 3]], então K⁻¹ = 3 · [[5, -3], [-2, 3]] mod 26 = [[15, 17], [20, 9]]. O bloco "AT" é o vetor (0, 19). Então K · (0, 19) = (3·0 + 3·19, 2·0 + 5·19) = (57, 95), que módulo 26 dá (5, 17), ou seja, "FR". O texto ATAQUE (blocos AT, AQ, UE) vira FRWCUI.
+
+### 2.6 O ataque de Eva ao Hill (texto claro conhecido)
+
+Como c = K · p, se Eva conhece n blocos de texto claro **independentes** e os blocos cifrados correspondentes, ela monta duas matrizes: P (com os blocos claros nas colunas) e C (com os blocos cifrados nas colunas). Então C = K · P, e
+
+K = C · P⁻¹ (mod 26).
+
+Os blocos claros precisam formar uma matriz P inversível módulo 26. O laboratório procura, entre os primeiros blocos conhecidos (no máximo 10), n blocos cuja matriz seja inversível, resolve a chave e confere se ela reproduz os demais blocos conhecidos.
+
+**Por que o Hill cai e o Playfair não cai tão fácil no laboratório.** O Hill é linear: a soma de duas mensagens cifra a soma das cifras. A linearidade é a fraqueza explorada. O Playfair não é linear, e o laboratório mostra apenas que **a análise de frequência de letras isoladas não revela a mensagem**, sem implementar um ataque completo ao Playfair.
+
+### 2.7 O formato dos dados
+
+Essas cifras não definem formato de mensagem nem campos em bits. As estruturas de dados são a **grade 5 × 5** do Playfair e a **matriz de chave** do Hill, mostradas acima. O laboratório apresenta a preparação em digrafos ou em blocos, a cifragem de cada digrafo ou bloco, a decifragem e, no caso do Hill, o ataque de Eva passo a passo.
+
+### 2.8 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar o Hill com matriz não inversível módulo 26 | a decifragem é impossível | det(K) tem fator comum com 26 (por exemplo, par ou múltiplo de 13) | validar a chave: o laboratório recusa a matriz e mostra o determinante e o mdc | laboratório |
+| Expor texto claro conhecido ao atacante | Eva resolve a chave do Hill | a cifra é linear: K = C · P⁻¹ | cifras não lineares e com difusão forte (cifras de bloco modernas) | laboratório |
+| Tratar o Playfair como seguro | os pares de letras mantêm estatística | a cifra troca digrafos, mas sempre da mesma forma | cifras modernas, com chave e difusão em todo o bloco | laboratório |
+| Esquecer que o Playfair não distingue I de J | o texto decifrado pode divergir do original | a grade tem 25 letras | combinar as duas letras, como o laboratório faz | laboratório |
+| Letras iguais no mesmo digrafo | o digrafo não é cifrado pela regra | a regra do retângulo exige letras diferentes | inserir X entre as letras, como na preparação | laboratório |
+| Confiar na integridade | Bob decifra um texto adulterado sem perceber | cifras clássicas não detectam alteração | autenticação (laboratório de hash e HMAC) | laboratório (Eva altera uma letra) |
+| Texto curto para o ataque ao Hill | faltam blocos independentes | com poucos blocos, a matriz P pode não ser inversível | mais texto claro conhecido | laboratório |
+
+### 2.9 O que cada parte do laboratório mostra
+
+- **Playfair:** a preparação em digrafos, a cifragem de cada digrafo pela grade (com a regra usada), a decifragem pela regra inversa, e a tentativa de Eva com a análise de frequência, que não revela a mensagem.
+- **Hill:** a preparação em blocos, a multiplicação de cada bloco pela matriz, a decifragem pela inversa e o ataque de texto claro conhecido, em que Eva resolve a chave.
+
+Cenários recomendados, nesta ordem:
+
+1. **Playfair com a palavra-chave MONARQUIA:** confira a grade e a regra de cada digrafo (linha, coluna ou retângulo).
+2. **Hill 2 × 2 e ataque de texto claro conhecido:** matriz [[3, 3], [2, 5]] e 24 letras conhecidas. Confira os blocos que o laboratório escolhe e a chave recuperada.
+3. **Alteração por Eva:** Eva troca uma letra do texto cifrado e Bob decifra sem perceber, em ambas as cifras.
+
+### 2.10 Limites do modelo
+
+- São cifras históricas e não oferecem segurança.
+- O Hill aceita matrizes 2 × 2 e 3 × 3, e o ataque exige blocos independentes (determinante da matriz de blocos inversível módulo 26).
+- O laboratório não implementa um ataque completo ao Playfair; mostra só que a frequência de letras isoladas não basta.
+- O alfabeto é o de 26 letras (25 no Playfair), e o texto é normalizado, então **o texto decifrado não recupera pontuação, espaços nem a distinção entre I e J**, e os X de preenchimento permanecem.
+- Wheatstone (1854), Hill (1929) e os livros de referência não foram conferidos em fonte primária.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -230,5 +329,6 @@ Significado e finalidade das siglas usadas neste documento.
 | --- | --- | --- |
 | **AES-GCM** | AES no modo Galois/Counter | cifra autenticada de uso corrente no TLS e em armazenamento: cifra e detecta alteração com a mesma chave |
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
+| **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
 | **IC** | Índice de Coincidência (Index of Coincidence) | probabilidade de duas letras sorteadas do texto serem iguais; distingue um texto de substituição simples de um polialfabético |
 

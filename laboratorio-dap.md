@@ -363,6 +363,153 @@ sequenceDiagram
 
 *Figura 2.1.8 (sequência).* Rotação ou comprometimento da chave-mestra MK.
 
+### 2.2 O problema que o DAP resolve
+
+Em uma transação bancária feita em um computador **não confiável** (UC), um programa malicioso no navegador (*Man-in-the-Browser*, MITB) pode trocar a conta ou o valor depois do *login*, e mostrar ao usuário a tela original. Senhas e códigos que não dependem do conteúdo da transação continuam válidos para a transação adulterada.
+
+O DAP (*Dynamic Authorization Protocol*) usa um **celular de confiança** (MD), fora de banda, para que Alice **autorize o que vê**: o e-Bank (Bob) manda o desafio como QR code, o MD verifica a integridade, mostra a transação em tela própria e só então revela um código de seis dígitos, que vale apenas para aquela transação. O laboratório implementa o *Internet-Draft* **draft-melo-dap-visual-oob-auth-00**, trabalho em andamento e sem número de RFC. Os objetivos estão na Seção 1.
+
+**O que o DAP não faz.** Ele não protege o celular nem o usuário que confirma uma transação fraudulenta ou informa o código a Eva. A garantia vale no modelo de adversário do draft, em que o MD está fora do controle do atacante.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Versão do protocolo | "099" | campo de todo QR e de todo `trans_data` |
+| Chave k | 512 bits (64 bytes) | k = k1 ⊕ k2, em duas metades de 64 bytes cada |
+| Metade k2 | HMAC-SHA-512(MK, x) | derivada no HSM do e-Bank; MK tem 512 bits |
+| Subchave k'1 | 32 primeiros bytes de k | chave do HMAC-SHA-256 |
+| Subchave k'2 | 32 últimos bytes de k | chave do AES-256-CBC |
+| Código r | 6 dígitos decimais | sorteado por transação, sem viés, por rejeição de palavras de 32 bits |
+| Nonce e Enroll | 20 caracteres de A a Z e 0 a 9 | sorteados com rejeição (limite 252 = 7 × 36) |
+| r' | 32 bytes: IV de 16 bytes e um bloco C de 16 bytes | seis dígitos com preenchimento PKCS#7 ocupam um bloco |
+| Etiqueta y | 32 bytes (HMAC-SHA-256) | sobre `trans_data` seguido de r' |
+| Validade do desafio | 120 s | tolerância de 60 s para carimbo no futuro (relógio do MD) |
+| Tentativas | 3 | depois da terceira, r é invalidado |
+| Carimbo | YYMMDDHHMMSS em UTC | 12 dígitos |
+| Modelos de transação | 000 (ativação) e 818 (transferência) | fixos no código |
+
+### 2.4 O algoritmo
+
+**Provisionamento.** O e-Bank sorteia k1 e a envia pela Internet (QR no UC). O HSM calcula k2 = HMAC-SHA-512(MK, x), em que x identifica o cliente (veja o formato adiante), e k2 sai por outro canal (o ATM). O MD lê as duas metades e calcula k = k1 ⊕ k2. Ninguém, nem o usuário, vê k inteira.
+
+**Ativação (código 000).** O e-Bank gera um desafio com o modelo 000. Se o MD, com a sua k, validar a etiqueta e revelar o código certo, as duas pontas têm a mesma chave. Se Eva trocou k1 no UC, a etiqueta falha.
+
+**Transação (código 818).** Para cada transação:
+
+1. O e-Bank monta `trans_data` = Nonce;versão;código;campos do modelo, sorteia r e um IV, e calcula C = AES-256-CBC(k'2, IV, r) e r' = IV | C.
+2. Calcula y = HMAC-SHA-256(k'1, trans_data | r') e envia, em QR, o Base64 de `trans_data | r' | y`.
+3. O MD separa y (últimos 32 bytes), r' (32 bytes anteriores) e `trans_data` (o resto), e recalcula y'. Se y' ≠ y, rejeita, **sem exibir a transação nem decifrar r'**.
+4. O MD valida o formato de `trans_data` (ASCII imprimível, Nonce, versão, modelo, tipos e tamanhos, carimbo) e o prazo (vencido acima de 120 s; no futuro acima de 60 s).
+5. Alice confere a transação na tela do MD. Se confirmar, o MD decifra r' e mostra r.
+6. Alice digita r no e-Bank, que compara com o r sorteado, usando o relógio do **servidor** como autoridade do prazo.
+
+**Exemplo de modelo 818.** `trans_data` tem a forma "Nonce;099;818;agência;conta;dígito;favorecido;valor;carimbo", e o valor "1500,00" aparece como "000000150000" (13 dígitos no máximo, 2 casas decimais implícitas).
+
+### 2.5 O formato dos dados
+
+#### 2.5.1 O desafio em QR
+
+O QR carrega o Base64 ([RFC 4648](https://www.rfc-editor.org/rfc/rfc4648)) dos bytes abaixo. O tamanho de `trans_data` varia com o modelo, então o desenho mostra os campos fixos e uma faixa simbólica para `trans_data`. As posições são em **bytes**.
+
+```mermaid
+packet-beta
+  0-31: "trans_data (tamanho variável, ASCII)"
+  32-47: "IV (16 bytes)"
+  48-63: "C (16 bytes)"
+  64-95: "y (32 bytes)"
+```
+
+*Esquema 1 (desafio antes do Base64, fora de escala na faixa de `trans_data`; posições em bytes).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| `trans_data` | 0 a 31 | variável | dados da transação em texto ASCII, separados por ";" |
+| IV | 32 a 47 | 16 bytes | vetor de inicialização do AES-256-CBC |
+| C | 48 a 63 | 16 bytes | r cifrado (seis dígitos mais preenchimento PKCS#7) |
+| y | 64 a 95 | 32 bytes | etiqueta HMAC-SHA-256 sobre `trans_data` e r' |
+
+#### 2.5.2 A entrada da derivação de k2
+
+O HSM calcula k2 = HMAC-SHA-512(MK, x). O desenho usa o identificador do cliente do laboratório, de 11 bytes.
+
+```mermaid
+packet-beta
+  0-8: "rótulo (9)"
+  9-12: "key_id (4)"
+  13-16: "versão (4)"
+  17-18: "len (2)"
+  19-29: "ID (11)"
+  30-37: "data (8)"
+```
+
+*Esquema 2 (entrada x da derivação de k2, em escala com ID de 11 bytes; posições em bytes).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Rótulo | 0 a 8 | 9 bytes | o texto "DAP-k2-v1", que separa esta derivação de outros usos de MK |
+| key_id | 9 a 12 | 4 bytes | identificador da chave do cliente |
+| Versão | 13 a 16 | 4 bytes | versão da chave |
+| len | 17 a 18 | 2 bytes | tamanho do identificador do cliente |
+| ID | 19 a 29 | 11 bytes no laboratório | identificador do cliente (não de uma conta) |
+| Carimbo | 30 a 37 | 8 bytes | instante do cadastro, em segundos desde 1970 |
+
+Todos os inteiros estão em ordem de rede (byte mais significativo primeiro).
+
+#### 2.5.3 O QR de troca de chaves (código 001)
+
+Texto com seis campos separados por ";".
+
+| Campo | Conteúdo | Validação no MD |
+| --- | --- | --- |
+| Versão | "099" | recusa outra versão |
+| Código | "001" | recusa outro código |
+| Share | "1" ou "2" | qual metade o QR traz |
+| Enroll | 20 caracteres de A a Z e 0 a 9 | identifica o cadastro; deve ser o mesmo nas duas metades |
+| Value | Base64 de 64 bytes (88 caracteres) | recusa outro tamanho |
+| Check | 8 dígitos hexadecimais: os 4 primeiros bytes do SHA-256 do texto antes do último ";" | detecta erro de leitura; **não** autentica o QR |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Alterar os dados dentro do QR | o MD rejeita o desafio antes de mostrar a transação | quem não tem k'1 não produz y válido | verificar y' em tempo constante antes de qualquer outra ação | laboratório; draft, Seção 6.1.2 |
+| Trocar o pedido no navegador (MITB) | o UC mostra uma transação e o e-Bank espera outra | o navegador não é confiável | Alice confere o destinatário e o valor na tela do MD e cancela se divergirem | WYSIWYS (draft) |
+| Chutar o código r | acerto com probabilidade 3 em 10^6 | r tem só seis dígitos | no máximo 3 tentativas e validade de 120 s; depois r é invalidado | laboratório; draft, Seção 6.1.3 |
+| Repetir um código capturado | o código não serve a outra transação | cada transação tem seu próprio r | r é invalidado depois de executar, expirar ou esgotar as tentativas | laboratório |
+| Aceitar desafio vencido ou com carimbo no futuro | Eva reaproveita um QR antigo | sem prazo, o QR vale para sempre | prazo de 120 s e tolerância de 60 s no MD; o servidor usa o próprio relógio | draft, Seções 3.2 e 6.1.2 |
+| Trocar a metade k1 no UC | o MD guarda uma chave diferente da do e-Bank | o canal da Internet é controlado por Eva | a ativação com o código 000 falha, e o cadastro é recusado | laboratório (Parte B) |
+| Enviar as duas metades pelo mesmo canal | quem vê as duas calcula k | k = k1 ⊕ k2 | canais separados (Internet e ATM) | modelo do protocolo |
+| Reusar o IV com a mesma chave | o mesmo r gera o mesmo C | o IV deve ser novo | IV sorteado a cada desafio | modo CBC |
+| Aceitar o texto de trans_data sem validar | campos fora do tipo ou do tamanho | o MD exibiria dados inesperados | validar ASCII, tipos, tamanhos, versão, modelo e carimbo | draft, Seção 6.1.2 |
+| Tratar o Check como autenticação | Eva troca o QR de k1 e recalcula o Check | o Check é uma soma de verificação sem chave | só a ativação (código 000) confirma que as chaves coincidem | laboratório |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Parte A (provisionamento):** o sorteio de k1, a derivação de k2 no HSM, os dois QR e a soma k = k1 ⊕ k2.
+- **Parte B (ativação):** o desafio com o modelo 000 e a conferência de que as duas pontas têm a mesma chave.
+- **Parte C (transação):** o desafio do modelo 818, a verificação no MD, a tela de confirmação e a validação do código no e-Bank.
+
+Cenários recomendados, nesta ordem:
+
+1. **Provisionamento normal e ativação com a chave correta:** a ativação é aceita.
+2. **Eva troca k1 no UC:** a ativação falha, pois as chaves divergem.
+3. **Eva vê k2 na tela do ATM:** com as duas metades, Eva calcula k; o cenário mostra o efeito de uma metade vazar.
+4. **Transação normal:** transferência de R$ 1.500,00 para MARIA SILVA.
+5. **Eva altera os dados dentro do QR:** o MD rejeita pela etiqueta.
+6. **Eva troca o pedido no navegador (MITB), e Alice cancela:** a conferência na tela do MD detecta a troca.
+7. **Eva chuta o código:** três tentativas, e r é invalidado.
+8. **Eva repete o código capturado:** o código de uma transação não vale para a seguinte.
+
+### 2.8 Limites do modelo
+
+- O laboratório segue um *Internet-Draft* (trabalho em andamento): o texto pode mudar até uma publicação. Esta fundamentação não conferiu o texto do draft, e as seções citadas vêm dos comentários do código.
+- O arquivo de modelos assinado em CMS ([RFC 5652](https://www.rfc-editor.org/rfc/rfc5652)) não é implementado: os modelos 000 e 818 são fixos.
+- O e-Bank, o HSM e o ATM são simulados no navegador, sem rede. O QR é desenhado na tela, e a leitura por câmera não é simulada.
+- O armazenamento da chave no MD não é protegido de verdade, e a implementação não tem proteção contra canal lateral. Não a use para proteger dados reais.
+- A Web Crypto fornece HMAC-SHA-512, HMAC-SHA-256, SHA-256 e AES-256-CBC. O AES-CBC não autentica sozinho: a proteção vem do HMAC calculado sobre r' (cifrar e depois autenticar).
+- Não foram conferidos o artigo de 2024, a tese de 2012, a [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104), a [RFC 6234](https://www.rfc-editor.org/rfc/rfc6234) e a norma do QR code.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -894,6 +1041,7 @@ Significado e finalidade das siglas usadas neste documento.
 | **MK** | Master Key, chave-mestra | chave guardada no HSM do banco, da qual derivam as chaves de cada usuário |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 | **PIN** | Personal Identification Number, número de identificação pessoal | senha numérica curta que, com o cartão, autentica o usuário |
+| **PKCS** | Public-Key Cryptography Standards, padrões de criptografia de chave pública | série de padrões da RSA Laboratories, como o PKCS #1 (RSA) e o PKCS #5 (senhas) |
 | **QR** | Quick Response, resposta rápida | código de barras bidimensional; entrega o segredo do TOTP ao aplicativo autenticador, e no DAP leva a chave pelo canal óptico |
 | **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
 | **SHA-2** | Secure Hash Algorithm 2 | família de hashes (SHA-224 a SHA-512) padronizada no [FIPS 180-4](https://csrc.nist.gov/pubs/fips/180-4/upd1/final) |
@@ -902,5 +1050,6 @@ Significado e finalidade das siglas usadas neste documento.
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 | **TOTP** | Time-based One-Time Password, senha de uso único baseada em tempo | código que muda a cada 30 segundos, derivado de um segredo e do relógio ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), usado como segundo fator |
 | **UC** | Untrusted Computer, computador não confiável | o computador do usuário, que pode estar comprometido e por isso não é o único canal de autorização |
+| **UTC** | Coordinated Universal Time, tempo universal coordenado | referência de horário usada nos exemplos de TOTP e Kerberos |
 | **WYSIWYS** | What You See Is What You Sign, o que você vê é o que você assina | princípio de que a tela confiável mostra os dados exatos que serão autenticados |
 

@@ -146,6 +146,146 @@ sequenceDiagram
 
 *Figura 2.1.4 (sequência).* Assinatura e verificação com Ed25519.
 
+### 2.2 O problema que as curvas elípticas resolvem
+
+Os sistemas de chave pública precisam de um problema difícil. O RSA e o Diffie-Hellman de corpo finito usam a fatoração e o logaritmo discreto em números inteiros, que têm algoritmos subexponenciais e exigem chaves grandes. Em uma **curva elíptica** sobre um corpo finito, somar pontos e multiplicar um ponto por um escalar (dobrar e somar) são operações fáceis, mas descobrir k a partir de Q = k·G, o **logaritmo discreto elíptico**, não tem algoritmo subexponencial conhecido para as curvas padronizadas. Por isso chaves de 256 bits oferecem a força de segurança de 128 bits, e as chaves e assinaturas ficam pequenas.
+
+Este laboratório usa a mesma matemática para três funções:
+
+- **ECDH** (*Elliptic Curve Diffie-Hellman*): Alice e Bob acordam um segredo trocando pontos públicos.
+- **ECDSA** (*Elliptic Curve Digital Signature Algorithm*): Alice assina com a chave privada e qualquer pessoa verifica com a pública. Exige um **nonce k** novo e secreto a cada assinatura.
+- **Ed25519**: uma assinatura sobre uma curva de Edwards, na qual o nonce é derivado da chave e da mensagem, sem sorteio.
+
+Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** A [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final) define o ECDSA (seção 6) e o EdDSA. A [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final) define as curvas recomendadas, como a P-256. O acordo de chaves ECDH está na [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final). A [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) especifica o Ed25519, a [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979) descreve o ECDSA determinístico e a [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748) especifica o X25519.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Curva didática | P-256 (ECDSA real) | Ed25519 (real) |
+| --- | --- | --- | --- |
+| Equação | y² = x³ + 2x + 2 (mod 17) | y² = x³ - 3x + b, sobre o primo p = 2^256 - 2^224 + 2^192 + 2^96 - 1 | curva de Edwards com p = 2^255 - 19 |
+| Ponto base G | (5, 1) | definido na [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final) | definido na [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) |
+| Ordem n de G | 19 (primo) | primo de 256 bits, com cofator h = 1 | L = 2^252 mais uma constante de 125 bits (valor na [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032), tabela 1) |
+| Chave privada | 1 ≤ d ≤ n - 1 | 256 bits | 32 bytes aleatórios |
+| Chave pública | ponto Q = d·G | 65 bytes (prefixo 0x04 mais X e Y) | 32 bytes |
+| Assinatura | par (r, s) de inteiros | 64 bytes (r e s, 32 bytes cada) | 64 bytes (R e S, 32 bytes cada) |
+| Função de hash | SHA-256, truncado aos bits de n | SHA-256 | SHA-512 |
+| Força de segurança | nenhuma (19 pontos) | 128 bits | 128 bits (nominal) |
+
+A curva didática tem exatamente 19 pontos (contando o ponto no infinito), e todos são gerados por G = (5, 1), de modo que qualquer chave privada cai por tentativa. A força de 128 bits da P-256, da Curve25519 e da Edwards25519 vem da tabela da [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final); a [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) (seção 8.5) dá ao Ed25519 a força nominal de 128 bits. Na P-256, o cofator é h = 1 ([SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final), seção 3.2.1.3), isto é, todos os pontos da curva estão no subgrupo de G.
+
+### 2.4 O algoritmo: ECDH, ECDSA e Ed25519
+
+| Operação | Cálculo | Observação |
+| --- | --- | --- |
+| Chave pública | Q = d·G | multiplicação escalar por dobrar e somar |
+| ECDH | Alice envia A = a·G; Bob envia B = b·G; o ponto compartilhado é a·B = b·A = (ab)·G, e o segredo é a coordenada x desse ponto | o laboratório rejeita um ponto recebido que não esteja na curva |
+| ECDSA, assinar | r = x(k·G) mod n; s = k⁻¹ (e + r·d) mod n | e é o hash da mensagem, reduzido aos bits de n; se r = 0 ou s = 0, refaz com outro k |
+| ECDSA, verificar | w = s⁻¹; u = e·w; v = r·w; R1 = u·G + v·Q; aceita se x(R1) mod n = r | rejeita se r ou s estiverem fora de [1, n - 1] |
+| Ed25519, assinar | r = SHA-512(prefixo || M); R = r·B; k = SHA-512(R || A || M); S = (r + k·s) mod L | o nonce r é derivado da chave e da mensagem |
+| Ed25519, verificar | confere [S]B = R + [k]A | |
+
+As expressões do ECDSA são as da [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final) (seções 6.4.1 e 6.4.2), e as do Ed25519, as da [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) (seções 5.1.6 e 5.1.7). Na [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), o "e" é obtido do hash tomando os bits mais à esquerda, em número igual ao tamanho de n. A [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final) (seção 5.7.1.2) define o segredo do ECDH com cofator como a coordenada x do ponto h·d·Q, e manda descartar e sinalizar erro se o ponto resultante for o infinito.
+
+**Exemplo na curva didática.** No ECDH com a = 11 e b = 7, com G = (5, 1), os pontos públicos são A = 11G = (13, 10) e B = 7G = (0, 6). O ponto compartilhado é 77G, e como 77 = 4 · 19 + 1, ele coincide com o próprio G = (5, 1): o segredo é x = 5. Esse acaso acontece porque a ordem do grupo é minúscula. Um atacante que testa os 18 valores possíveis de k encontra a chave em poucos passos.
+
+No ECDSA didático, com d = 7 e k = 9, kG = (7, 6) e portanto r = 7. Para as mensagens "PAGAR R$ 100 A BOB" e "PAGAR R$ 900 A BOB", os hashes reduzidos dão e = 16 e e = 7 (o valor 26 reduzido módulo 19), e as assinaturas são (r, s) = (7, 3) e (7, 2).
+
+### 2.5 O formato dos dados
+
+O ECDH e o ECDSA didáticos manipulam inteiros e pontos, sem formato de bytes. Os formatos aparecem nas **assinaturas reais**, e os desenhos abaixo são **fora de escala**: cada desenho tem 32 posições, e o tamanho verdadeiro de cada campo está na tabela.
+
+#### 2.5.1 A chave pública do Ed25519 (ponto codificado)
+
+A [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) (seção 5.1.2) codifica o ponto (x, y) assim: a coordenada y como um número de 32 octetos em *little-endian*, em que o bit mais significativo do último octeto é sempre zero; esse bit recebe o bit menos significativo da coordenada x. A chave pública A é a codificação do ponto [s]B (seção 5.1.5).
+
+```mermaid
+packet-beta
+  0-30: "y (255 bits, little-endian)"
+  31-31: "x0"
+```
+
+*Esquema 1 (chave pública do Ed25519, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| y | 0 a 30 | 255 bits | a coordenada y do ponto, em *little-endian* |
+| x0 | 31 | 1 bit | o bit menos significativo da coordenada x, que resolve a ambiguidade do sinal |
+
+#### 2.5.2 A assinatura do Ed25519
+
+A [RFC 8032](https://www.rfc-editor.org/rfc/rfc8032) (seção 5.1.6) forma a assinatura pela concatenação de R (32 octetos, a codificação do ponto [r]B) com a codificação em *little-endian* de S (32 octetos, em que os três bits mais significativos do último octeto são sempre zero).
+
+```mermaid
+packet-beta
+  0-15: "R (ponto, 32 bytes)"
+  16-31: "S (inteiro, 32 bytes)"
+```
+
+*Esquema 2 (assinatura do Ed25519, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| R | 0 a 15 | 32 bytes | o ponto [r]B codificado como no esquema 1 |
+| S | 16 a 31 | 32 bytes | S = (r + k·s) mod L, com os três bits mais altos do último octeto iguais a zero |
+
+#### 2.5.3 A chave pública do ECDSA P-256 e a assinatura, como a Web Crypto as entrega
+
+O laboratório mostra a chave pública de 65 bytes e a assinatura de 64 bytes. A chave tem o prefixo 0x04 seguido das coordenadas X e Y, de 32 bytes cada, e a assinatura é a concatenação de r e s, de 32 bytes cada. Esse formato bruto foi conferido por execução, e **não pelo texto do SEC 1 nem da especificação da Web Crypto**, que não foram consultados.
+
+```mermaid
+packet-beta
+  0-1: "04"
+  2-16: "X (32 bytes)"
+  17-31: "Y (32 bytes)"
+```
+
+*Esquema 3 (chave pública P-256 de 65 bytes, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Prefixo | 0 e 1 | 1 byte | o valor 0x04 marca o ponto não comprimido |
+| X | 2 a 16 | 32 bytes | coordenada x do ponto Q |
+| Y | 17 a 31 | 32 bytes | coordenada y do ponto Q |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Reusar o nonce k no ECDSA | duas assinaturas com o mesmo k têm o mesmo r, e a chave privada d é calculada: k = (e1 - e2)/(s1 - s2) e d = (s1·k - e1)/r | s = k⁻¹ (e + r·d) é linear em d e k | k novo e secreto a cada assinatura, ou o ECDSA determinístico | [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), seção 6.3 |
+| Nonce com viés, mesmo pequeno | a chave pode ser recuperada | a [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979) afirma que até pequenos vieses viram ataques | gerador aleatório criptograficamente seguro, ou k determinístico ([RFC 6979](https://www.rfc-editor.org/rfc/rfc6979)) | [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979), seção 1 |
+| Não proteger k e k⁻¹ | quem os obtém recupera d | k e k⁻¹ valem tanto quanto a chave privada | tratá-los como a chave privada e destruí-los após o uso | [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), seção 6.4.1 |
+| Aceitar r ou s fora de [1, n - 1] | assinatura inválida aceita ou rejeitada de modo incorreto | falta a verificação do primeiro passo | rejeitar essas assinaturas (o laboratório rejeita) | [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final), seção 6.4.2 |
+| Aceitar chave pública fora da curva ou no infinito | o cálculo do ECDH opera sobre um ponto que não é uma chave pública válida | o ponto recebido não pertence ao grupo esperado da curva | validar o ponto (não é o infinito, coordenadas em [0, p - 1], está na curva e n·Q = infinito); o laboratório rejeita um ponto fora da curva | [SP 800-56A Rev. 3](https://csrc.nist.gov/pubs/sp/800/56/a/r3/final), seção 5.6.2.3.3 |
+| ECDH sem autenticação | Eva faz um ECDH com cada lado (homem do meio) | o acordo não diz quem é o outro lado | autenticar a troca com uma assinatura (ECDSA ou Ed25519), como no TLS 1.3 | propriedade do protocolo |
+| X25519 com ponto de ordem pequena | o segredo sai todo zero | o ponto recebido tem ordem que divide o cofator | verificar se o segredo é todo zero e abortar | [RFC 7748](https://www.rfc-editor.org/rfc/rfc7748), seção 6.1 |
+| Curva pequena | o logaritmo discreto cai por busca exaustiva | o grupo tem poucos elementos | usar curvas padronizadas, como a P-256 | [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final) |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Curva didática:** os 19 pontos de y² = x³ + 2x + 2 (mod 17), a soma e o dobro de pontos com a inclinação, o inverso modular e as coordenadas, e a multiplicação escalar por dobrar e somar.
+- **ECDH na curva didática:** os pontos públicos de Alice e Bob, o ponto compartilhado, e a busca exaustiva de Eva pelo escalar.
+- **ECDSA na curva didática:** a assinatura (r, s), a verificação com u e v, a alteração da mensagem por Eva e o ataque ao nonce reutilizado, com a recuperação de k e de d.
+- **Assinaturas reais:** ECDSA P-256 e Ed25519 pela Web Crypto, com a chave pública, a assinatura, a segunda assinatura da mesma mensagem (diferente no ECDSA e idêntica no Ed25519), e a verificação depois de Eva alterar a mensagem.
+
+Cenários recomendados, nesta ordem:
+
+1. **ECDH didático:** a = 11 e b = 7. Confira A = (13, 10), B = (0, 6) e o segredo x = 5, e use a força bruta de Eva.
+2. **ECDSA, uso correto, com Eva alterando a mensagem:** d = 7 e k = 9. A assinatura da mensagem original verifica, e a da mensagem alterada, não.
+3. **ECDSA, nonce reutilizado:** d = 7 e k = 9 nas duas assinaturas. O laboratório recupera k = 9 e d = 7.
+4. **ECDSA P-256 com Eva alterando a mensagem:** a verificação falha. Assine duas vezes a mesma mensagem e compare as duas assinaturas.
+5. **Ed25519:** assine duas vezes a mesma mensagem e observe que as assinaturas são idênticas.
+
+### 2.8 Limites do modelo
+
+- A curva didática tem 19 pontos: qualquer chave privada cai por tentativa, e nada nela oferece segurança.
+- As assinaturas reais usam a Web Crypto, e o Ed25519 pode não estar disponível em navegadores antigos. O ECDSA real usa um nonce aleatório (a segunda assinatura difere), e não a variante determinística da [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979).
+- O laboratório não implementa o X25519 nem o ECDH sobre a P-256: o ECDH é feito só na curva didática, com o segredo como a coordenada x do ponto, sem o cofator (a curva didática tem h = 1).
+- Os formatos de bytes da chave P-256 (65 bytes) e das assinaturas (64 bytes) foram conferidos por execução, e não pelo SEC 1 nem pela especificação da Web Crypto.
+- Não foram consultados o apêndice A.3 da [FIPS 186-5](https://csrc.nist.gov/pubs/fips/186-5/final) (geração do k), o texto completo da [RFC 6979](https://www.rfc-editor.org/rfc/rfc6979) e os demais trechos do [SP 800-186](https://csrc.nist.gov/pubs/sp/800/186/final).
+- A implementação é didática, sem proteção contra canal lateral, e não deve proteger dados reais.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -362,6 +502,7 @@ Significado e finalidade das siglas usadas neste documento.
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 | **RSA** | Rivest, Shamir e Adleman | sistema de chave pública cuja segurança vem da dificuldade de fatorar o produto de dois primos grandes; cifra e assina |
 | **SHA-256** | Secure Hash Algorithm, saída de 256 bits | hash da família SHA-2 de uso mais comum |
+| **SHA-512** | Secure Hash Algorithm, saída de 512 bits | hash da família SHA-2 com palavras de 64 bits |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 | **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |
 

@@ -27,6 +27,142 @@ O **protocolo de Needham-Schroeder de chave pública** (1978) permite que Alice 
 - Lowe, G. *An attack on the Needham-Schroeder public-key authentication protocol*. Information Processing Letters, v. 56, n. 3, p. 131-133, nov. 1995. [Página da publicação na Universidade de Oxford](https://www.cs.ox.ac.uk/publications/publication641-abstract.html); [DOI 10.1016/0020-0190(95)00144-2](https://doi.org/10.1016/0020-0190(95)00144-2).
 - Denning, D. E.; Sacco, G. M. *Timestamps in key distribution protocols*. Communications of the ACM, v. 24, n. 8, p. 533-536, ago. 1981. [DOI 10.1145/358722.358740](https://doi.org/10.1145/358722.358740).
 
+### 2.2 O problema que o protocolo resolve
+
+Alice e Bob já conhecem as **chaves públicas** um do outro e querem, antes de trocar dados, ter certeza de **com quem estão falando** e de que a conversa é **recente**. O protocolo de Needham-Schroeder de chave pública resolve isso em três mensagens com **nonces** (números usados uma única vez): cada lado prova que consegue decifrar o que foi cifrado para a sua chave pública, ou seja, que possui a chave privada, e que a resposta foi produzida agora.
+
+O protocolo foi publicado por Needham e Schroeder em 1978 (*Using encryption for authentication in large networks of computers*, *Communications of the ACM*, 21(12)). Em 1995, Gavin Lowe descreveu um ataque a ele (*An attack on the Needham-Schroeder public-key authentication protocol*, *Information Processing Letters*, 56(3), novembro de 1995), e propôs uma correção simples. O laboratório reproduz o protocolo, o ataque de Lowe e a correção. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as fontes.** O protocolo **não tem norma** (nem RFC, nem FIPS). Esta fundamentação se apoia nas páginas do [SPORE](https://lsv.ens-paris-saclay.fr/Software/spore/nspk.html) (*Security Protocols Open Repository*), que reproduzem as mensagens do protocolo original e a [versão corrigida](https://lsv.ens-paris-saclay.fr/Software/spore/nspkLowe.html) e citam as duas publicações. É uma fonte **secundária**: os artigos originais não foram consultados.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor no laboratório | Observação |
+| --- | --- | --- |
+| Participantes | Alice (A), Bob (B) e Eva (E) | Eva é um usuário legítimo do sistema, com par de chaves próprio, e também a atacante |
+| Cifra | RSA didático, sem padding | inseguro como cifra real; o foco é a lógica do protocolo |
+| Primos | 64 bits cada, módulo de 128 bits | |
+| Expoente público | 65537 | |
+| Nonce | 4 bytes (32 bits) | tamanho didático: um nonce real é bem maior |
+| Identificador de participante | 1 byte (1 Alice, 2 Bob, 3 Eva) | |
+| Tamanho máximo do conteúdo cifrado | 14 bytes | um octeto 0x01 à frente preserva o tamanho |
+| Cifra de cada mensagem | 128 bits (32 dígitos hexadecimais) | |
+
+### 2.4 O algoritmo: as mensagens, o ataque e a correção
+
+#### 2.4.1 O protocolo original
+
+Na notação do SPORE, `{x}KPb` é o conteúdo x cifrado com a chave pública de Bob. O SPORE inclui a troca com o servidor de chaves públicas (mensagens 1, 2, 4 e 5 da página), que o laboratório **omite**: nele, as chaves públicas já são conhecidas de todos. O núcleo do protocolo é:
+
+| Passo | De | Para | Conteúdo | O que prova |
+| --- | --- | --- | --- | --- |
+| 1 | Alice | Bob | {Na, A} cifrado para Bob | Alice propõe uma sessão e envia um nonce |
+| 2 | Bob | Alice | {Na, Nb} cifrado para Alice | só quem decifrou a mensagem 1 conhece Na: Bob prova a posse da sua chave privada e a atualidade |
+| 3 | Alice | Bob | {Nb} cifrado para Bob | só quem decifrou a mensagem 2 conhece Nb: Alice prova a posse da sua chave privada |
+
+#### 2.4.2 O ataque de Lowe
+
+O ataque exige um modelo de adversário em que **Eva é também um participante legítimo**, que conversa de verdade com Alice. Na notação do SPORE, o ataque tem duas sessões entrelaçadas, a sessão i entre Alice e Eva e a sessão ii entre Eva (fazendo-se passar por Alice) e Bob:
+
+| Passo | De | Para | Conteúdo |
+| --- | --- | --- | --- |
+| i.3 | Alice | Eva | {Na, A} cifrado para Eva |
+| ii.3 | Eva, como Alice | Bob | {Na, A} cifrado para Bob |
+| ii.6 | Bob | Eva, como Alice | {Na, Nb} cifrado para Alice |
+| i.6 | Eva | Alice | {Na, Nb} cifrado para Alice (repassado sem alteração) |
+| i.7 | Alice | Eva | {Nb} cifrado para Eva |
+| ii.7 | Eva, como Alice | Bob | {Nb} cifrado para Bob |
+
+**Por que funciona** (descrição do laboratório). Eva decifra a mensagem 1 que Alice lhe enviou, aprende Na e a recifra para Bob, apresentando-se como Alice. Bob responde com {Na, Nb}, cifrado para Alice. Eva não consegue lê-lo, mas o repassa a Alice, que o decifra, reconhece o seu Na e devolve {Nb} cifrado para Eva, como faria com qualquer parceiro. Alice funciona, sem saber, como **oráculo de decifragem** para Eva. A mensagem 2 não identifica quem a gerou: Alice não tem como saber que ela veio de Bob. No fim, Bob acredita estar falando com Alice, e Eva conhece Na e Nb.
+
+#### 2.4.3 A correção de Lowe
+
+A correção, segundo o SPORE, **inclui a identidade do respondente na mensagem 2**: {Na, Nb, B} cifrado para Alice. Ao decifrar, Alice confere que o B interno é o participante com quem ela iniciou a sessão. No ataque, ela iniciou a sessão com Eva, mas a mensagem 2 traz B, e ela percebe o desencontro e aborta antes de enviar a mensagem 3. O SPORE informa ainda que a verificação com a ferramenta FDR (modelo em CSP) não encontrou ataque nessa versão.
+
+### 2.5 O formato dos dados
+
+As mensagens do laboratório são sequências de bytes cifradas pelo RSA didático. Os desenhos abaixo mostram o **conteúdo em claro** de cada mensagem, **em escala**. Antes de cifrar, o laboratório coloca um octeto 0x01 à frente, para que o tamanho do conteúdo se preserve na decifragem.
+
+#### 2.5.1 O conteúdo da mensagem 1
+
+```mermaid
+packet-beta
+  0-31: "Na (nonce)"
+  32-39: "A"
+```
+
+*Esquema 1 (conteúdo em claro da mensagem 1, em escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Na | 0 a 31 | 32 bits (4 bytes) | nonce de Alice |
+| A | 32 a 39 | 8 bits (1 byte) | identificador de quem inicia a sessão |
+
+#### 2.5.2 O conteúdo da mensagem 2 (versão corrigida)
+
+```mermaid
+packet-beta
+  0-31: "Na (nonce de Alice)"
+  32-63: "Nb (nonce de Bob)"
+  64-71: "B"
+```
+
+*Esquema 2 (conteúdo em claro da mensagem 2 na versão corrigida, em escala).* No protocolo original, a mensagem 2 tem só os dois nonces (64 bits).
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Na | 0 a 31 | 32 bits | o nonce de Alice, devolvido para provar que Bob decifrou a mensagem 1 |
+| Nb | 32 a 63 | 32 bits | nonce de Bob |
+| B | 64 a 71 | 8 bits | a identidade do respondente; existe só na versão corrigida |
+
+#### 2.5.3 O conteúdo da mensagem 3
+
+```mermaid
+packet-beta
+  0-31: "Nb (nonce de Bob)"
+```
+
+*Esquema 3 (conteúdo em claro da mensagem 3, em escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Nb | 0 a 31 | 32 bits | o nonce de Bob, devolvido para provar que Alice decifrou a mensagem 2 |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Mensagem 2 sem a identidade do respondente | Eva se passa por Alice diante de Bob, por meio de uma sessão iniciada pela própria Alice | a mensagem 2 não diz quem a gerou, e Alice a aceita de quem quer que a repasse | incluir o B na mensagem 2 e conferir, na decifragem, que ele é o parceiro da sessão | Lowe (1995), via SPORE |
+| Projetar o protocolo supondo que o adversário não é um participante legítimo | uma falha passa despercebida durante anos | o ataque exige que Eva converse de verdade com Alice | modelar Eva também como usuário do sistema; verificar o protocolo com ferramentas (o laboratório cita o FDR) | laboratório; SPORE |
+| Não conferir o nonce devolvido (Na na mensagem 2, Nb na 3) | o lado que responde não prova a posse da chave nem a atualidade | o nonce é a prova de que quem respondeu decifrou a mensagem anterior | conferir cada nonce e abortar se divergir | propriedade do protocolo |
+| Nonce curto ou previsível | o atacante pode adivinhá-lo ou repeti-lo | o laboratório usa 32 bits, por simplicidade | nonce aleatório e grande, de um gerador criptograficamente seguro | prática geral |
+| Cifrar sem padding | as mensagens são determinísticas e maleáveis | é o RSA de livro-texto do laboratório | RSA-OAEP ([RFC 8017](https://www.rfc-editor.org/rfc/rfc8017)) em implementações reais | [RFC 8017](https://www.rfc-editor.org/rfc/rfc8017) |
+| Aceitar a chave pública sem autenticá-la | um impostor se faz passar pelo dono da chave | o protocolo supõe que as chaves públicas são conhecidas e corretas (o SPORE inclui o servidor de chaves) | obter as chaves de uma fonte autenticada, como um certificado | SPORE |
+
+### 2.7 O que cada parte do laboratório mostra
+
+O laboratório tem uma só parte, com Alice, Bob e Eva, e executa o protocolo com RSA didático, nas duas versões (original e corrigida).
+
+- **Execução normal:** Alice e Bob trocam as três mensagens, e cada um decifra e confere o seu nonce. Eva só observa as cifras.
+- **Ataque de Lowe:** Eva intermedia uma sessão iniciada por Alice, repassa as mensagens e obtém os dois nonces. Na versão original, Bob aceita Eva como se fosse Alice.
+- **Versão corrigida:** com a identidade de Bob na mensagem 2, Alice vê o desencontro e aborta antes da mensagem 3.
+
+Cenários recomendados, nesta ordem:
+
+1. **Original, execução normal:** acompanhe o que Alice e Bob calculam, decifram e conferem.
+2. **Original, ataque de Lowe:** observe a sessão de Alice com Eva e a de Eva (como Alice) com Bob. Confira que Eva termina conhecendo Na e Nb e que Bob aceita.
+3. **Corrigida, ataque de Lowe:** Alice compara o B interno com o parceiro da sessão e aborta.
+4. **Corrigida, execução normal:** com o respondente correto, o protocolo funciona como antes.
+
+### 2.8 Limites do modelo
+
+- O protocolo não tem norma, e as fontes são secundárias: os artigos de Needham e Schroeder (1978), de Lowe (1995 e 1996) e de Denning e Sacco (1981) não foram consultados. A descrição do ataque como "Alice serve de oráculo", a observação sobre os 17 anos e as demais afirmações do laboratório sobre esses artigos não foram conferidas no texto original.
+- A cifra é o RSA didático sem padding, com módulo de 128 bits: nenhuma cifra do laboratório oferece segurança, e o conteúdo cabe em no máximo 14 bytes.
+- Os nonces têm 32 bits. Um nonce real é bem maior.
+- O servidor de chaves públicas e as mensagens com ele são omitidos: as chaves públicas são conhecidas de todos.
+- A versão simétrica do protocolo, a falha de repetição de Denning e Sacco e a comparação com o Kerberos aparecem apenas no texto do laboratório, e não foram conferidas aqui. O laboratório de Kerberos trata o protocolo da [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120).
+- A implementação é didática e não deve proteger dados reais.
+
 ## 3. Participantes
 
 Alice e Bob são os participantes legítimos; Eva é a atacante (observadora passiva ou, quando há adulteração, ativa). As tabelas abaixo listam o que cada um mantém em cada cenário.
@@ -258,8 +394,11 @@ Significado e finalidade das siglas usadas neste documento.
 | Sigla | Significado | Para que serve |
 | --- | --- | --- |
 | **ACM** | Association for Computing Machinery | sociedade científica que edita periódicos e anais de computação, como o Communications of the ACM |
+| **CSP** | Communicating Sequential Processes, processos sequenciais comunicantes | linguagem formal em que o protocolo foi modelado para a verificação com o FDR |
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
 | **FDR** | Failures-Divergences Refinement | verificador de modelos com que Lowe encontrou o ataque ao protocolo Needham-Schroeder |
+| **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
 | **RSA** | Rivest, Shamir e Adleman | sistema de chave pública cuja segurança vem da dificuldade de fatorar o produto de dois primos grandes; cifra e assina |
 

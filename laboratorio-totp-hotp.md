@@ -103,6 +103,120 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: do contador ao código de 6 dígitos.
 
+### 2.2 O problema que o HOTP e o TOTP resolvem
+
+Uma senha fixa, se vazar uma vez, vale para sempre. As **senhas de uso único** (OTP, *One-Time Password*) trocam a cada autenticação: Alice e Bob compartilham um segredo K, e a cada acesso Alice mostra um **código curto** calculado a partir de K e de um valor que muda. O código prova a **posse do segredo** (algo que o usuário tem), sem revelá-lo. O HOTP (*HMAC-based One-Time Password*) usa um **contador** como valor variável; o TOTP (*Time-based One-Time Password*) usa o **tempo**.
+
+A [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) especifica o HOTP, e a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) especifica o TOTP como uma variante do HOTP. As duas continuam vigentes. Os objetivos de aprendizagem estão na Seção 1.
+
+**O que o código não faz.** Ele não cifra nada e não identifica o site em que é digitado. Por isso, ele reduz o risco de um vazamento de senha, mas não impede um atacante que consiga o código e o use a tempo, como mostram os cenários de Eva.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Segredo K | de 1 byte em diante no laboratório; a [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) (requisito R6) exige ao menos 128 bits e recomenda 160 bits | o vetor da RFC usa os 20 bytes "12345678901234567890" |
+| Tamanho do segredo no TOTP | a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (seção 5.1) recomenda o tamanho da saída do HMAC | 20 bytes (SHA-1), 32 (SHA-256) ou 64 (SHA-512) |
+| Contador | 64 bits (8 bytes), em ordem de bytes alta primeiro | no HOTP, o número de códigos gerados |
+| Passo de tempo X | 30 s (valor padrão) | a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (seção 5.2) recomenda 30 s como equilíbrio entre segurança e uso |
+| Origem do tempo T0 | 0 (1.º de janeiro de 1970) | valor padrão da [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (seção 4.1) |
+| Contador do TOTP | T = piso((tempo Unix - T0) / X) | com T0 = 0 e X = 30, T = 1 aos 59 s e T = 2 aos 60 s |
+| Função HMAC | HMAC-SHA-1 (padrão da [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226)); o laboratório oferece também SHA-256 e SHA-512 | a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) permite os três |
+| Saída do HMAC | 20, 32 ou 64 bytes | |
+| Dígitos do código | 6 a 9 no laboratório | a [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) (seção 5.3) exige ao menos 6 dígitos e fala em 7 e 8 |
+| Janela do servidor | o passo atual e um vizinho de cada lado | a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (seção 5.2) recomenda no máximo um passo de atraso de rede |
+
+### 2.4 O algoritmo: do segredo ao código
+
+A [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) (seção 5.3) define o cálculo em três passos.
+
+| Passo | Cálculo | Observação |
+| --- | --- | --- |
+| 1. HMAC | HS = HMAC(K, C), com C o contador de 8 bytes | HS tem 20 bytes no SHA-1 |
+| 2. Truncamento dinâmico | o deslocamento é o valor dos 4 bits menos significativos do último byte de HS; P são os 4 bytes de HS a partir desse deslocamento; usam-se os 31 últimos bits de P | o bit mais significativo é apagado para evitar ambiguidade entre inteiros com e sem sinal |
+| 3. Redução | D = (inteiro de 31 bits) mod 10^dígitos | com zeros à esquerda até completar os dígitos |
+
+No HOTP, o contador C é um número mantido pelas duas partes. No TOTP, C = T, o número de passos de tempo desde T0 ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 4.2). Por isso o prover e o verificador chegam ao mesmo código **sem trocar mensagens**, e o código **expira sozinho** ao fim do passo.
+
+**Exemplo (vetor da [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), Apêndice D).** Com K = "12345678901234567890" e C = 0: HS tem 20 bytes, começa em cc93cf18 e termina em e4b0 (valor completo no Apêndice D da [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226)). O último byte é 0xb0, cujos 4 bits baixos valem 0, então o deslocamento é 0. Os 4 bytes de HS a partir da posição 0 são cc93cf18, e apagar o bit mais alto dá 4c93cf18 = 1284755224. Reduzindo módulo 10^6, o código é **755224**. Para C = 1, o código é 287082.
+
+### 2.5 O formato dos dados
+
+#### 2.5.1 O contador de 8 bytes
+
+O HMAC recebe o contador como 8 bytes, em ordem de bytes alta primeiro ([RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), seção 5.2). O laboratório o monta assim (função `counterToBytes`), e a [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (seção 4.2) exige que o valor de T caiba em mais de 32 bits, por causa do ano de 2038.
+
+```mermaid
+packet-beta
+  0-63: "Contador C (64 bits, big-endian)"
+```
+
+*Esquema 1 (entrada de dados do HMAC, em escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Contador C | 0 a 63 | 64 bits (8 bytes) | no HOTP, o número de códigos; no TOTP, o número de passos de tempo T |
+
+#### 2.5.2 A saída do HMAC-SHA-1 e o truncamento dinâmico
+
+O desenho mostra os 20 bytes de HS **no exemplo do contador 0**, em que o deslocamento é 0. Em outro código, o deslocamento muda de 0 a 15, e o trecho de 4 bytes se move dentro do HS ([RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), seção 5.3).
+
+```mermaid
+packet-beta
+  0-0: "x"
+  1-31: "31 bits do código"
+  32-151: "demais bytes de HS (15 bytes)"
+  152-155: "4 bits"
+  156-159: "desloc."
+```
+
+*Esquema 2 (HS de 160 bits no exemplo do contador 0, em escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Bit apagado | 0 | 1 bit | o bit mais significativo de P, apagado pela máscara 0x7FFFFFFF |
+| 31 bits do código | 1 a 31 | 31 bits | o inteiro que será reduzido módulo 10^dígitos |
+| Demais bytes | 32 a 151 | 120 bits (15 bytes) | não usados neste exemplo |
+| 4 bits altos do último byte | 152 a 155 | 4 bits | não usados |
+| Deslocamento | 156 a 159 | 4 bits | os 4 bits baixos do último byte; no exemplo, valem 0 |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Aceitar o mesmo código duas vezes no mesmo passo | Eva, que leu o código no canal, o reusa dentro da janela | o código é o mesmo durante todo o passo de tempo | recusar o segundo uso depois de uma validação bem-sucedida, registrando o último contador aceito | [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 5.2 |
+| Janela de validação grande | mais tempo para Eva usar um código capturado | cada passo extra amplia a janela de ataque | no máximo um passo de tolerância; passo padrão de 30 s | [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 5.2 |
+| Não limitar as tentativas | Eva adivinha o código (1 em 10^6, com 6 dígitos) | o código truncado é curto, e a força bruta é possível | limitar as tentativas, com atrasos crescentes ou bloqueio, valendo entre sessões | [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), seção 7.3 |
+| Janela de ressincronização do HOTP grande | mais códigos válidos para o atacante e risco de negação de serviço | a janela à frente do contador é uma região de aceitação | janela o menor possível; pedir uma sequência de códigos consecutivos | [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), seção 7.4 |
+| Segredo curto ou previsível | o código pode ser reproduzido por quem testar segredos | o segredo é o único elemento secreto | segredo aleatório de ao menos 128 bits, de preferência 160 bits ou o tamanho do HMAC | [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), requisito R6; [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 5.1 |
+| Guardar os segredos sem proteção no servidor | quem invadir a base reproduz os códigos de todos | o servidor precisa do segredo em claro para validar | guardar os segredos em área protegida, cifrados, e expô-los só durante a validação | [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 5.1 |
+| Código digitado em um site falso (retransmissão em tempo real) | o site falso repassa o código ao site verdadeiro dentro do passo, e Eva entra | o código não identifica o site em que é digitado | verificação de origem (como o WebAuthn), que o laboratório não implementa | limite do TOTP; laboratório |
+| Transmitir o código ou o segredo por canal inseguro | o código ou o segredo vazam | a RFC recomenda canal seguro | usar TLS ou IPsec | [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), requisito RP3; [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 5.1 |
+| Usar só o código, sem outro fator | quem obtém o código entra | o código prova só a posse do segredo | combinar com algo que o usuário sabe, como uma senha | [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226), requisito RP1 |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Parte A (do segredo ao código):** o segredo em Base32 e em bytes, o contador, o HMAC, o deslocamento, os 4 bytes, a máscara e a redução, operação por operação, com a conferência dos vetores das RFCs.
+- **Parte B (cenários com Alice, Bob e Eva):** o servidor de Bob valida códigos de Alice, e Eva tenta o código observado, a repetição dentro da janela, o código retransmitido em tempo real a partir de um site falso e a adivinhação.
+
+Cenários recomendados, nesta ordem:
+
+1. **HOTP, contador 0:** segredo "12345678901234567890", 6 dígitos. Confira o HMAC, que começa em cc93cf18 e termina em e4b0, o deslocamento 0 e o código 755224.
+2. **TOTP, tempo 59 s:** com o passo de 30 s, o contador é 1. O vetor da [RFC 6238](https://www.rfc-editor.org/rfc/rfc6238) (8 dígitos, SHA-1) dá 94287082.
+3. **Código observado por Eva:** Eva usa o código capturado enquanto o servidor ainda o aceita.
+4. **Repetição dentro da janela:** sem o registro do último contador aceito, o servidor aceita o código de novo; com o registro, recusa.
+5. **Retransmissão em tempo real:** o código passa por um site falso, e o TOTP sozinho não impede.
+6. **Adivinhação:** compare a probabilidade de acertar um código de 6 dígitos com e sem limite de tentativas.
+
+### 2.8 Limites do modelo
+
+- O HMAC é o da Web Crypto, e o segredo é gerado no navegador; nada é armazenado.
+- O servidor do laboratório aceita o contador atual e um vizinho de cada lado. Servidores reais podem usar outra tolerância e ressincronizar o relógio do usuário ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238), seção 6, que não foi consultada).
+- O laboratório aceita 6 a 9 dígitos, enquanto as RFCs falam em 6, 7 e 8.
+- O cenário de retransmissão em tempo real mostra o limite do TOTP; a defesa por verificação de origem (WebAuthn) não está implementada.
+- Não foram consultados a [RFC 2104](https://www.rfc-editor.org/rfc/rfc2104) (HMAC), a [RFC 4648](https://www.rfc-editor.org/rfc/rfc4648) (Base32), o formato do URI de provisionamento dos aplicativos autenticadores, a [RFC 6030](https://www.rfc-editor.org/rfc/rfc6030) e os errata das [RFC 4226](https://www.rfc-editor.org/rfc/rfc4226) e 6238.
+- A implementação é didática, sem proteção contra canal lateral, e não deve proteger dados reais.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -393,6 +507,12 @@ Significado e finalidade das siglas usadas neste documento.
 | **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
 | **HOTP** | HMAC-based One-Time Password, senha de uso único baseada em HMAC | código de uso único derivado de um segredo e de um contador de eventos ([RFC 4226](https://www.rfc-editor.org/rfc/rfc4226)) |
 | **QR** | Quick Response, resposta rápida | código de barras bidimensional; entrega o segredo do TOTP ao aplicativo autenticador, e no DAP leva a chave pelo canal óptico |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
+| **SHA-1** | Secure Hash Algorithm 1 | hash de 160 bits com colisões demonstradas; evitado em assinaturas, mas ainda usado no HMAC do HOTP e do TOTP |
+| **SHA-256** | Secure Hash Algorithm, saída de 256 bits | hash da família SHA-2 de uso mais comum |
+| **SHA-512** | Secure Hash Algorithm, saída de 512 bits | hash da família SHA-2 com palavras de 64 bits |
+| **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |
 | **TOTP** | Time-based One-Time Password, senha de uso único baseada em tempo | código que muda a cada 30 segundos, derivado de um segredo e do relógio ([RFC 6238](https://www.rfc-editor.org/rfc/rfc6238)), usado como segundo fator |
+| **URI** | Uniform Resource Identifier, identificador uniforme de recurso | texto padronizado que nomeia um recurso; os aplicativos autenticadores o usam para receber o segredo e os parâmetros do código |
 | **UTC** | Coordinated Universal Time, tempo universal coordenado | referência de horário usada nos exemplos de TOTP e Kerberos |
 

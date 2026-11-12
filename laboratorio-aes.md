@@ -152,6 +152,198 @@ sequenceDiagram
 
 *Figura 2.1.5 (sequência).* Modo GCM: cifragem autenticada.
 
+### 2.2 O problema que o AES e os modos de operação resolvem
+
+O AES (*Advanced Encryption Standard*) é uma **cifra de bloco**: uma permutação, controlada pela chave, que transforma um bloco de 128 bits em outro bloco de 128 bits ([FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), Tabela 3). Uma cifra de bloco sozinha só sabe cifrar um bloco. Mensagens reais têm tamanhos quaisquer, e é o **modo de operação** que define como os blocos são combinados: o NIST [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) define ECB, CBC, CFB, OFB e CTR, e o [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) define o GCM. Este laboratório trata de ECB, CBC, CTR e GCM. A escolha do modo muda o que Eva consegue observar e alterar, e por isso o laboratório compara os quatro diante dela. Os objetivos de aprendizagem estão na Seção 1.
+
+### 2.3 Parâmetros e tamanhos
+
+Os três tamanhos de chave compartilham o mesmo bloco e diferem no número de rodadas ([FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), Tabela 3 e seção 5.2).
+
+| Parâmetro | AES-128 | AES-192 | AES-256 | Observação |
+| --- | --- | --- | --- | --- |
+| Chave | 128 bits (16 bytes) | 192 bits (24 bytes) | 256 bits (32 bytes) | Nk = 4, 6 e 8 palavras de 32 bits |
+| Bloco | 128 bits (16 bytes) | 128 bits (16 bytes) | 128 bits (16 bytes) | Nb = 4 palavras, nos três casos |
+| Rodadas (Nr) | 10 | 12 | 14 | a última rodada não tem MixColumns |
+| Chaves de rodada | 11 blocos de 16 bytes | 13 blocos de 16 bytes | 15 blocos de 16 bytes | Nr + 1, uma por AddRoundKey |
+| Palavras da expansão da chave | 44 | 52 | 60 | 4 x (Nr + 1) |
+
+Cada modo acrescenta os seus próprios parâmetros, com as exigências das normas e as escolhas do laboratório:
+
+| Modo | Dado adicional | Exigência da norma | Preenchimento | Autentica? |
+| --- | --- | --- | --- | --- |
+| ECB | nenhum | para uma mesma chave, um mesmo bloco de texto claro gera sempre o mesmo bloco cifrado ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.1) | texto em múltiplos completos do bloco ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), Apêndice A) | não |
+| CBC | IV de 128 bits (o tamanho do bloco) | o IV não precisa ser secreto, mas deve ser **imprevisível** ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2) | idem ECB | não |
+| CTR | sequência de contadores | todos os contadores devem ser **distintos**, não só dentro de uma mensagem, mas entre todas as mensagens sob a mesma chave ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.5) | não exige: o último bloco pode ser parcial | não |
+| GCM | IV (nonce) de 1 a 2^64 - 1 bits, com 96 bits recomendados | o IV deve ser **único** para a mesma chave ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seções 5.2.1.1 e 8) | não exige | sim: etiqueta T de 128, 120, 112, 104 ou 96 bits (64 e 32 só em casos especiais, [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 5.2.1.2) |
+
+Limites do GCM ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 5.2.1.1): o texto claro tem no máximo 2^39 - 256 bits (cerca de 64 GiB), e os dados associados (AAD, *additional authenticated data*), que ficam em claro mas autenticados, têm no máximo 2^64 - 1 bits. Os três comprimentos devem ser múltiplos de 8 bits.
+
+No laboratório, os valores usados são: chaves de 128, 192 ou 256 bits na Parte B (a Parte A usa AES-128); IV de 16 bytes no CBC; nonce de 12 bytes (96 bits) no CTR e no GCM; etiqueta GCM de 16 bytes (128 bits); mensagem de até 160 bytes.
+
+### 2.4 O formato dos dados
+
+As normas definem o algoritmo, e não um formato de mensagem para o CBC ou o CTR. Os desenhos abaixo mostram, por isso, duas coisas distintas: o que o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) e o [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) definem (o estado e o bloco J0 do GCM) e a **disposição adotada no laboratório** (a mensagem do CBC e o bloco contador do CTR). Cada linha do desenho tem 32 bits, numerados da esquerda para a direita. Um campo com mais de 32 bits ocupa várias linhas, e o programa de desenho repete o seu rótulo em cada uma delas: os quatro retângulos "IV (128 bits)" do Esquema 2, por exemplo, são um único campo.
+
+#### 2.4.1 O bloco de entrada e o estado
+
+O AES copia os 16 bytes de entrada para o estado, uma matriz de 4 por 4 bytes, pela regra s[r, c] = in[r + 4c] ([FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), seção 3.4, Eq. 3.6 e Figura 1). Assim, os bytes in0 a in3 formam a **coluna 0** do estado, in4 a in7 a coluna 1, e assim por diante.
+
+```mermaid
+packet-beta
+  0-7: "in0"
+  8-15: "in1"
+  16-23: "in2"
+  24-31: "in3"
+  32-39: "in4"
+  40-47: "in5"
+  48-55: "in6"
+  56-63: "in7"
+  64-71: "in8"
+  72-79: "in9"
+  80-87: "in10"
+  88-95: "in11"
+  96-103: "in12"
+  104-111: "in13"
+  112-119: "in14"
+  120-127: "in15"
+```
+
+*Esquema 1 (bloco de entrada de 128 bits).* Cada linha do desenho é uma coluna do estado: a primeira linha (in0 a in3) é a coluna 0, a segunda (in4 a in7) é a coluna 1, a terceira é a coluna 2 e a quarta é a coluna 3. A saída é copiada de volta pela regra out[r + 4c] = s[r, c] (Eq. 3.7).
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| in0 a in3 | 0 a 31 | 4 bytes | coluna 0 do estado: s[0, 0], s[1, 0], s[2, 0] e s[3, 0] |
+| in4 a in7 | 32 a 63 | 4 bytes | coluna 1 do estado |
+| in8 a in11 | 64 a 95 | 4 bytes | coluna 2 do estado |
+| in12 a in15 | 96 a 127 | 4 bytes | coluna 3 do estado |
+
+#### 2.4.2 A mensagem no CBC (disposição do laboratório)
+
+O laboratório envia o IV de 128 bits e, em seguida, os blocos cifrados. A decifragem usa o IV para o primeiro bloco e o bloco cifrado anterior para os demais: C1 = CIPH(P1 XOR IV) e Cj = CIPH(Pj XOR Cj-1) ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2).
+
+```mermaid
+packet-beta
+  0-127: "IV (128 bits)"
+  128-255: "C1 (128 bits)"
+  256-383: "C2 (128 bits)"
+  384-511: "Cn (128 bits, e assim por diante)"
+```
+
+*Esquema 2 (mensagem CBC no laboratório).* O IV viaja em claro junto com a cifra. A norma recomenda proteger também a integridade do IV ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2, com o Apêndice D), e o CBC sozinho não faz isso.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 127 | 128 bits | valor imprevisível combinado por XOR com o primeiro bloco de texto claro |
+| C1 | 128 a 255 | 128 bits | primeiro bloco cifrado |
+| C2 | 256 a 383 | 128 bits | segundo bloco cifrado, que também alimenta a cifragem do terceiro |
+| Cn | 384 a 511 | 128 bits | último bloco (o desenho mostra dois blocos de exemplo) |
+
+#### 2.4.3 O bloco contador do CTR (disposição do laboratório)
+
+No CTR, o AES cifra uma sequência de contadores e o resultado é combinado por XOR com o texto claro: Oj = CIPH(Tj) e Cj = Pj XOR Oj, e o último bloco pode ser parcial, pois C*n = P*n XOR MSB_u(On) ([SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.5). A norma exige apenas que os contadores sejam distintos e deixa a construção para os apêndices. O laboratório monta cada contador como o nonce de 12 bytes seguido de um contador de 32 bits, em ordem de bytes da esquerda para a direita (*big-endian*), que começa em 0 (`src/crypto/aes.ts`, função `ctrXor`).
+
+```mermaid
+packet-beta
+  0-95: "Nonce (96 bits, 12 bytes)"
+  96-127: "Contador i (32 bits)"
+```
+
+*Esquema 3 (bloco contador do CTR no laboratório).* O nonce é fixo na mensagem e o contador cresce de 1 em 1 a cada bloco. Se o mesmo nonce for usado em duas mensagens com a mesma chave, os contadores se repetem.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Nonce | 0 a 95 | 96 bits | identifica a mensagem; não é secreto, mas não pode se repetir com a mesma chave |
+| Contador i | 96 a 127 | 32 bits | número do bloco, de 0 em diante; distingue os blocos dentro da mensagem |
+
+#### 2.4.4 O bloco J0 do GCM
+
+O GCM deriva dos 96 bits do IV o bloco **pré-contador** J0 = IV || 0^31 || 1. A cifragem do texto claro usa os contadores a partir de inc32(J0), e a etiqueta usa o próprio J0 ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 7.1, passos 2, 3 e 6; a função inc32 está na seção 6.2).
+
+```mermaid
+packet-beta
+  0-95: "IV (96 bits)"
+  96-126: "Zeros (31 bits)"
+  127: "1"
+```
+
+*Esquema 4 (bloco J0 do GCM com IV de 96 bits).* A função inc32 incrementa apenas os 32 bits da direita, módulo 2^32, e mantém os 96 bits da esquerda. Para IVs de outro comprimento, o J0 é calculado pela função GHASH (seção 7.1, passo 2); o laboratório usa somente 96 bits.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 95 | 96 bits | o nonce, que deve ser único para a mesma chave |
+| Zeros | 96 a 126 | 31 bits | preenchimento com zeros |
+| 1 | 127 | 1 bit | bit final que completa o bloco de 128 bits |
+
+#### 2.4.5 O último bloco da autenticação do GCM
+
+A etiqueta é calculada sobre A || 0^v || C || 0^u || [len(A)]64 || [len(C)]64, em que 0^v e 0^u completam os dados associados e a cifra até múltiplos de 128 bits, e o último bloco leva os dois comprimentos, cada um em 64 bits ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 7.1, passos 4 a 6). A saída do GCM é a cifra C, com o mesmo comprimento do texto claro, e a etiqueta T. No laboratório, a etiqueta de 16 bytes vem logo depois da cifra.
+
+```mermaid
+packet-beta
+  0-63: "len(A), 64 bits"
+  64-127: "len(C), 64 bits"
+```
+
+*Esquema 5 (bloco de comprimentos do GCM).* Incluir os comprimentos amarra a etiqueta ao tamanho exato dos dados associados e da cifra. O laboratório não usa dados associados, de modo que len(A) vale 0.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| len(A) | 0 a 63 | 64 bits | comprimento dos dados associados, em bits |
+| len(C) | 64 a 127 | 64 bits | comprimento da cifra, em bits |
+
+### 2.5 As operações da rodada
+
+Cada rodada do AES aplica quatro transformações ao estado. A tabela traz o que cada uma faz, com a seção do [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final).
+
+| Operação | O que faz | Seção |
+| --- | --- | --- |
+| SubBytes | substitui cada byte do estado pelo valor de uma tabela fixa, a caixa S | 5.1.1 |
+| ShiftRows | desloca a linha r do estado r posições para a esquerda, com rotação (a linha 0 não muda): s'[r, c] = s[r, (c + r) mod 4] | 5.1.2 |
+| MixColumns | multiplica cada coluna do estado por uma matriz fixa, com entradas {02}, {01}, {01} e {03} | 5.1.3 |
+| AddRoundKey | combina o estado com a chave da rodada por XOR, coluna a coluna | 5.1.4 |
+
+A cifragem (Algoritmo 1 do [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final), seção 5.1) faz um AddRoundKey inicial, depois as rodadas 1 a Nr - 1 com as quatro operações e, por fim, uma rodada final **sem MixColumns**. As chaves de rodada saem da expansão da chave (seção 5.2), que gera 4 x (Nr + 1) palavras. O diagrama de estrutura interna está no item 2.1.1.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+A segurança do AES, como cifra de bloco, não está em questão neste laboratório. Os problemas abaixo vêm do **uso** do modo. A tabela descreve efeito, motivo e defesa, em nível defensivo.
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| ECB com dados estruturados | blocos de texto claro iguais geram blocos cifrados iguais, e a estrutura do texto aparece na cifra | cada bloco é cifrado de forma independente e determinística | não usar o ECB; usar um modo com IV ou nonce, de preferência autenticado | [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.1 |
+| IV previsível no CBC | quem prevê o IV de uma mensagem pode testar hipóteses sobre o texto claro | a norma exige IV imprevisível, e não apenas único | gerar o IV com gerador aleatório de qualidade criptográfica a cada mensagem | [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2 e Apêndice C |
+| Contador repetido no CTR | a confidencialidade dos blocos com contador repetido pode ser perdida | o mesmo fluxo de chaves é combinado com textos claros diferentes | garantir contadores distintos entre todas as mensagens sob a mesma chave | [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.5; [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), Apêndice A |
+| CTR e CBC sem autenticação | a cifra pode ser alterada sem que Bob perceba: no CTR, o bit invertido na cifra inverte o mesmo bit no texto claro | o modo cifra, mas não verifica integridade | usar um modo autenticado (GCM) ou acrescentar autenticação separada | [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), Apêndice A |
+| IV repetido no GCM | a norma classifica como grave: se um IV se repetir, a implementação pode ficar vulnerável a falsificações | a unicidade do IV é exigência de segurança, quase tão importante quanto o sigilo da chave | IV único por chave: construção determinística (campo fixo e contador) ou aleatória com no mínimo 96 bits | [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seções 8 e 8.2, e Apêndice A |
+| Excesso de mensagens com IV aleatório | a probabilidade de repetição do IV cresce | o IV aleatório de 96 bits tem colisão provável em volume alto | limitar o total de invocações com a mesma chave a 2^32 e trocar a chave antes | [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 8.3 |
+| Etiqueta truncada | a garantia de autenticidade diminui | etiquetas de 64 e 32 bits só são admitidas em casos específicos | usar etiqueta de 128 bits, como no laboratório | [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 5.2.1.2 e Apêndice C |
+| Usar o texto decifrado sem conferir a etiqueta | dados adulterados são tratados como válidos | a decifragem autenticada devolve o texto claro somente se a etiqueta conferir; caso contrário, devolve FAIL | descartar tudo quando houver FAIL | [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final), seção 7.2, passo 8 |
+| Preenchimento inadequado | o receptor pode remover bits que não eram de preenchimento | a norma só dá exemplos de preenchimento e deixa o método fora de escopo | usar um método de preenchimento sem ambiguidade, ou um modo que dispense preenchimento | [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), Apêndice A |
+
+### 2.7 O que cada parte e cada modo do laboratório mostram
+
+- **Parte A (o AES bloco a bloco):** calcula um bloco, com a chave e o bloco de entrada em hexadecimal, a partir do exemplo do apêndice C.1 do [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final). A **visão por rodada** agrupa cada rodada, e a visão **todas as operações** mostra cada SubBytes, ShiftRows, MixColumns e AddRoundKey. A última rodada aparece sem MixColumns.
+- **Parte B (modos de operação):** a mensagem padrão tem dois blocos iguais, para revelar o vazamento do ECB. As abas escolhem o modo, e o controle "Eva inverte 1 bit da cifra em trânsito" liga a adulteração, com a escolha do bloco alterado. O quadro de blocos mostra o texto claro, o cifrado, o recebido e o recuperado, com o estado de cada bloco (intacto, um bit alterado, corrompido ou rejeitado).
+
+Cenários recomendados, nesta ordem:
+
+1. **ECB sem adulteração:** os dois blocos iguais da mensagem geram dois blocos cifrados iguais, o que Eva vê sem a chave.
+2. **ECB com adulteração no bloco 2:** só o bloco 2 é corrompido e os outros ficam íntegros. Bob não percebe.
+3. **CBC com adulteração em um bloco intermediário:** o bloco alterado vira lixo e o mesmo bit é invertido no bloco seguinte. Eva controla esse bit, e Bob não percebe.
+4. **CTR com adulteração:** muda exatamente o bit invertido. O modo é maleável.
+5. **GCM com adulteração:** a etiqueta não confere e Bob rejeita a mensagem inteira.
+
+### 2.8 Limites do modelo
+
+- ECB, CBC e CTR usam a implementação didática (`src/crypto/aes.ts`), que não é resistente a ataques de canal lateral e não serve para proteger dados reais. O GCM usa a Web Crypto do navegador.
+- O preenchimento é feito com espaços até completar múltiplos de 16 bytes. É uma escolha didática, e não um dos métodos descritos pelas normas.
+- O contador do CTR do laboratório começa em 0, e o do GCM começa em inc32(J0). Os dois modos não são intercambiáveis nem produzem a mesma cifra.
+- O GCM é usado com IV de 96 bits, etiqueta de 128 bits e sem dados associados.
+- A Parte A cifra um único bloco com AES-128. As chaves de 192 e 256 bits aparecem apenas na Parte B.
+- Não há CFB, OFB nem modos de cifragem de disco.
+- Os Apêndices B e C do [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (geração de contadores e de IVs) e os Apêndices B e C do [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (garantia da etiqueta) foram consultados apenas nos pontos citados nesta seção. Para uma implementação real, leia-os por inteiro.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -350,11 +542,13 @@ Significado e finalidade das siglas usadas neste documento.
 
 | Sigla | Significado | Para que serve |
 | --- | --- | --- |
+| **AAD** | Additional Authenticated Data, dados associados autenticados | dados que o GCM autentica mas deixa em claro, como cabeçalhos e números de sequência ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)) |
 | **AEAD** | Authenticated Encryption with Associated Data, cifra autenticada com dados associados | cifra que protege o sigilo e a integridade juntos e também autentica dados que ficam em claro, como cabeçalhos |
 | **AES** | Advanced Encryption Standard, padrão de criptografia avançado | cifra de bloco de 128 bits com chaves de 128, 192 ou 256 bits, padronizada no [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) |
 | **AES-GCM** | AES no modo Galois/Counter | cifra autenticada de uso corrente no TLS e em armazenamento: cifra e detecta alteração com a mesma chave |
 | **BEAST** | Browser Exploit Against SSL/TLS | ataque de 2011 ao CBC com vetor de inicialização previsível no TLS 1.0 |
 | **CBC** | Cipher Block Chaining, encadeamento de blocos cifrados | modo em que cada bloco é combinado por XOR com o bloco cifrado anterior antes de cifrar; exige vetor de inicialização imprevisível |
+| **CFB** | Cipher Feedback, realimentação da cifra | modo de operação de cifra de bloco definido no [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), que realimenta a cifra anterior no bloco seguinte |
 | **CTR** | Counter mode, modo contador | transforma uma cifra de bloco em cifra de fluxo cifrando contadores sucessivos |
 | **ECB** | Electronic Codebook, livro de códigos eletrônico | modo em que cada bloco é cifrado separadamente; blocos iguais geram textos cifrados iguais, o que revela padrões |
 | **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
@@ -364,6 +558,7 @@ Significado e finalidade das siglas usadas neste documento.
 | **IACR** | International Association for Cryptologic Research | associação que organiza as conferências de criptologia e mantém o repositório de artigos ePrint |
 | **IV** | Initialization Vector, vetor de inicialização | valor que torna distintas duas cifragens com a mesma chave; em geral público, mas único ou imprevisível conforme o modo |
 | **NIST** | National Institute of Standards and Technology, Instituto Nacional de Padrões e Tecnologia (EUA) | publica os padrões criptográficos federais americanos, como os FIPS e as SP 800 |
+| **OFB** | Output Feedback, realimentação da saída | modo de operação de cifra de bloco definido no [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), que realimenta a saída da cifra para gerar um fluxo de chaves |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 | **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |

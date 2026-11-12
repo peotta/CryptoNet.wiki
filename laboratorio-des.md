@@ -113,6 +113,242 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: rede de Feistel de 16 rodadas e escalonamento de chaves.
 
+### 2.2 O problema que o DES e o Triple DES resolveram (e por que foram aposentados)
+
+O DES (*Data Encryption Standard*) é uma **cifra de bloco** de 64 bits com chave de 64 bits, dos quais 56 são usados pelo algoritmo e 8 servem à detecção de erros ([FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), Introdução). Foi o padrão de cifragem dos Estados Unidos por décadas. A [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) foi retirada em 19 de maio de 2005 e é mantida pelo NIST apenas como arquivo histórico. O Triple DES (TDEA, *Triple Data Encryption Algorithm*) estendeu a vida do DES aplicando-o três vezes, mas o [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final) também foi retirado, em 1º de janeiro de 2024: o TDEA deixou de ser uma cifra de bloco aprovada e continua permitido apenas para decifrar, desembrulhar chaves e verificar códigos de autenticação de dados já protegidos. O padrão vigente é o AES ([FIPS 197](https://csrc.nist.gov/pubs/fips/197/final)). Estudar o DES mostra o que é uma rede de Feistel e por que o tamanho da chave e o do bloco importam. Os objetivos de aprendizagem estão na Seção 1.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Fonte |
+| --- | --- | --- |
+| Bloco | 64 bits | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), Introdução |
+| Chave do DES | 64 bits, dos quais 56 são usados e 8 são de paridade ímpar por byte (bits 8, 16, ..., 64) | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), Introdução e seção do cálculo das subchaves |
+| Rodadas | 16 | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), Figura 1 e texto |
+| Subchave de rodada | 48 bits, escolhidos da chave pela função KS | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) |
+| Entrada de cada caixa S | 6 bits | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) e [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final) |
+| Saída de cada caixa S | 4 bits | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) e [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final) |
+| Número de caixas S | 8 (S1 a S8) | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) |
+| Metades do bloco | L e R, de 32 bits cada | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) |
+| Chave do TDEA | três chaves DES (K1, K2, K3), o chamado feixe de chaves | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.1 |
+| Limite de dados por feixe de chaves | 2^20 blocos de 64 bits (em 2012, o limite do TDEA de três chaves era 2^32 blocos) | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.4 |
+
+O espaço de chaves do DES é de 2^56 = 72.057.594.037.927.936 chaves, e não 2^64: os 8 bits de paridade não entram no cálculo.
+
+### 2.4 A rede de Feistel e a função f
+
+O DES aplica ao bloco a permutação inicial **IP**, executa 16 iterações e aplica a permutação final **IP^-1**, inversa da inicial. Em cada iteração, o bloco é dividido nas metades L e R, e a saída é `L' = R` e `R' = L XOR f(R, K)`, em que K é a subchave de 48 bits da rodada ([FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), equação 1). Depois da 16ª iteração, as metades são trocadas antes de IP^-1: o bloco de pré-saída é R16 L16. Decifrar usa o mesmo algoritmo com as subchaves em ordem inversa.
+
+A função f combina quatro passos:
+
+1. **E** expande R de 32 para 48 bits, repetindo alguns bits (os três primeiros bits de E(R) são os bits 32, 1 e 2 de R).
+2. O resultado é combinado por XOR com a subchave K de 48 bits e dividido em oito blocos B1 a B8, de 6 bits cada (equação 6).
+3. Cada bloco Bi entra na caixa Si, que devolve 4 bits.
+4. Os 32 bits resultantes passam pela permutação **P**: f(R, K) = P(S1(B1) S2(B2) ... S8(B8)) (equação 7).
+
+As subchaves vêm da função **KS**: a permuted choice 1 (PC-1) escolhe 56 bits da chave e os divide em duas metades de 28 bits, C e D. A cada rodada, C e D giram à esquerda 1 ou 2 bits, e a permuted choice 2 (PC-2) escolhe 48 bits para a subchave. As rodadas 1, 2, 9 e 16 giram 1 bit, e as demais giram 2 (tabela de deslocamentos da [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final)).
+
+### 2.5 O formato dos dados
+
+Os desenhos mostram, com os tamanhos das normas, a chave, o bloco, a entrada e a saída das caixas S, o feixe de chaves do TDEA e a mensagem do laboratório no modo CBC. Cada linha do desenho tem 32 bits, e um campo com mais de 32 bits ocupa várias linhas, com o rótulo repetido em cada uma.
+
+#### 2.5.1 A chave de 64 bits
+
+Cada byte da chave tem 7 bits usados pelo algoritmo e 1 bit de paridade, o último, que deixa o número de bits 1 do byte ímpar ([FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), Introdução e cálculo das subchaves). Os bits de paridade são os de número 8, 16, ..., 64.
+
+```mermaid
+packet-beta
+  0-6: "Byte 1: 7 bits"
+  7: "p"
+  8-14: "Byte 2: 7 bits"
+  15: "p"
+  16-22: "Byte 3: 7 bits"
+  23: "p"
+  24-30: "Byte 4: 7 bits"
+  31: "p"
+  32-38: "Byte 5: 7 bits"
+  39: "p"
+  40-46: "Byte 6: 7 bits"
+  47: "p"
+  48-54: "Byte 7: 7 bits"
+  55: "p"
+  56-62: "Byte 8: 7 bits"
+  63: "p"
+```
+
+*Esquema 1 (chave DES de 64 bits).* Os 8 bits marcados p são os de paridade, nas posições 8, 16, 24, 32, 40, 48, 56 e 64 (contando de 1, da esquerda para a direita). Só os 56 bits restantes definem a chave.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| Byte 1 (7 bits) | 0 a 6 | 7 bits | bits úteis do primeiro byte da chave |
+| p (paridade do byte 1) | 7 | 1 bit | ajusta o byte para ter número ímpar de bits 1 |
+| Byte 2 (7 bits) | 8 a 14 | 7 bits | bits úteis do segundo byte |
+| p (paridade do byte 2) | 15 | 1 bit | idem |
+| Byte 3 (7 bits) | 16 a 22 | 7 bits | bits úteis do terceiro byte |
+| p (paridade do byte 3) | 23 | 1 bit | idem |
+| Byte 4 (7 bits) | 24 a 30 | 7 bits | bits úteis do quarto byte |
+| p (paridade do byte 4) | 31 | 1 bit | idem |
+| Byte 5 (7 bits) | 32 a 38 | 7 bits | bits úteis do quinto byte |
+| p (paridade do byte 5) | 39 | 1 bit | idem |
+| Byte 6 (7 bits) | 40 a 46 | 7 bits | bits úteis do sexto byte |
+| p (paridade do byte 6) | 47 | 1 bit | idem |
+| Byte 7 (7 bits) | 48 a 54 | 7 bits | bits úteis do sétimo byte |
+| p (paridade do byte 7) | 55 | 1 bit | idem |
+| Byte 8 (7 bits) | 56 a 62 | 7 bits | bits úteis do oitavo byte |
+| p (paridade do byte 8) | 63 | 1 bit | idem |
+
+#### 2.5.2 O bloco dividido em L e R
+
+O bloco de 64 bits, depois da permutação inicial, é dividido em duas metades de 32 bits, que a rede de Feistel troca a cada rodada.
+
+```mermaid
+packet-beta
+  0-31: "L (32 bits)"
+  32-63: "R (32 bits)"
+```
+
+*Esquema 2 (bloco de 64 bits em duas metades).* A metade R passa pela função f, e o resultado é combinado por XOR com L.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| L | 0 a 31 | 32 bits | metade esquerda, que recebe o XOR com f(R, K) |
+| R | 32 a 63 | 32 bits | metade direita, que entra em f e se torna a nova L |
+
+#### 2.5.3 A entrada das caixas S
+
+O XOR entre E(R) e a subchave K produz 48 bits, divididos em oito blocos de 6 bits ([FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final), equação 6).
+
+```mermaid
+packet-beta
+  0-5: "B1"
+  6-11: "B2"
+  12-17: "B3"
+  18-23: "B4"
+  24-29: "B5"
+  30-35: "B6"
+  36-41: "B7"
+  42-47: "B8"
+```
+
+*Esquema 3 (K XOR E(R), em oito blocos de 6 bits).* Cada bloco Bi alimenta uma caixa Si diferente.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| B1 | 0 a 5 | 6 bits | entrada da caixa S1 |
+| B2 | 6 a 11 | 6 bits | entrada da caixa S2 |
+| B3 | 12 a 17 | 6 bits | entrada da caixa S3 |
+| B4 | 18 a 23 | 6 bits | entrada da caixa S4 |
+| B5 | 24 a 29 | 6 bits | entrada da caixa S5 |
+| B6 | 30 a 35 | 6 bits | entrada da caixa S6 |
+| B7 | 36 a 41 | 6 bits | entrada da caixa S7 |
+| B8 | 42 a 47 | 6 bits | entrada da caixa S8 |
+
+#### 2.5.4 A saída das caixas S
+
+Cada caixa devolve 4 bits, e os oito resultados formam os 32 bits que entram na permutação P.
+
+```mermaid
+packet-beta
+  0-3: "S1(B1)"
+  4-7: "S2(B2)"
+  8-11: "S3(B3)"
+  12-15: "S4(B4)"
+  16-19: "S5(B5)"
+  20-23: "S6(B6)"
+  24-27: "S7(B7)"
+  28-31: "S8(B8)"
+```
+
+*Esquema 4 (saída das oito caixas S, antes da permutação P).* A permutação P apenas reordena esses 32 bits: o primeiro bit da saída de P é o bit 16 da entrada, o segundo é o bit 7, e assim por diante.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| S1(B1) | 0 a 3 | 4 bits | saída da caixa S1 |
+| S2(B2) | 4 a 7 | 4 bits | saída da caixa S2 |
+| S3(B3) | 8 a 11 | 4 bits | saída da caixa S3 |
+| S4(B4) | 12 a 15 | 4 bits | saída da caixa S4 |
+| S5(B5) | 16 a 19 | 4 bits | saída da caixa S5 |
+| S6(B6) | 20 a 23 | 4 bits | saída da caixa S6 |
+| S7(B7) | 24 a 27 | 4 bits | saída da caixa S7 |
+| S8(B8) | 28 a 31 | 4 bits | saída da caixa S8 |
+
+#### 2.5.5 O feixe de chaves do Triple DES
+
+O TDEA cifra um bloco de 64 bits com três chaves DES: `O = E_K3(D_K2(E_K1(I)))`, e decifra com `O = D_K1(E_K2(D_K3(I)))` ([SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.1). A versão com três chaves distintas é a 3TDEA.
+
+```mermaid
+packet-beta
+  0-63: "K1 (64 bits)"
+  64-127: "K2 (64 bits)"
+  128-191: "K3 (64 bits)"
+```
+
+*Esquema 5 (feixe de chaves do 3TDEA).* Cada chave tem os 8 bits de paridade do DES. O feixe tem 192 bits, e a parte útil são 3 x 56 = 168 bits. Segundo a norma, o feixe não pode ser formado por três chaves idênticas.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| K1 | 0 a 63 | 64 bits | primeira chave: cifra o bloco de entrada |
+| K2 | 64 a 127 | 64 bits | segunda chave: decifra o resultado |
+| K3 | 128 a 191 | 64 bits | terceira chave: cifra de novo e gera a saída |
+
+#### 2.5.6 A mensagem no modo CBC (disposição do laboratório)
+
+O laboratório cifra a mensagem no modo CBC, com IV de 64 bits (o tamanho do bloco). O modo está definido no [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2: o IV não precisa ser secreto, mas deve ser imprevisível. A norma define o modo, e não o formato da mensagem enviada. A disposição abaixo é a do laboratório.
+
+```mermaid
+packet-beta
+  0-63: "IV (64 bits)"
+  64-127: "C1 (64 bits)"
+  128-191: "C2 (64 bits)"
+  192-255: "Cn (64 bits, e assim por diante)"
+```
+
+*Esquema 6 (mensagem CBC com o DES no laboratório).* Cada bloco cifrado tem 64 bits. O laboratório completa a mensagem até um múltiplo de 8 bytes com o preenchimento PKCS#7 (o texto desse padrão não foi consultado nesta fundamentação), e o [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), no Apêndice A, só dá exemplos de preenchimento.
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 63 | 64 bits | valor combinado por XOR com o primeiro bloco de texto claro |
+| C1 | 64 a 127 | 64 bits | primeiro bloco cifrado |
+| C2 | 128 a 191 | 64 bits | segundo bloco cifrado |
+| Cn | 192 a 255 | 64 bits | último bloco (o desenho mostra dois blocos de exemplo) |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar o DES hoje | a chave é pequena demais para a força bruta | só 56 bits entram no cálculo, 2^56 chaves | usar o AES, que é o padrão vigente | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) (retirada); [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) |
+| Usar o Triple DES hoje | o TDEA deixou de ser aprovado | o [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final) foi retirado em 2024 | migrar para o AES; o TDEA só serve para decifrar dados antigos | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final) (nota de retirada) |
+| Chaves fracas e semifracas | a norma diz que o uso de chaves fracas pode reduzir a segurança efetiva, e que há pares de chaves que cifram o texto claro para a mesma cifra | são chaves com propriedades especiais na geração das subchaves | evitar as chaves das listas da norma e gerar as chaves com um gerador aprovado | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.3.2 |
+| Processar blocos demais com um feixe de chaves | a segurança do TDEA diminui com o volume de dados | o bloco é de apenas 64 bits | no máximo 2^20 blocos de 64 bits por feixe de chaves | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.4 |
+| Feixe de chaves degenerado | o TDEA vira DES simples | três chaves iguais anulam o efeito das duas operações extras | o feixe não deve ser formado por três chaves idênticas | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.1 |
+| TDEA de duas chaves (2TDEA) | segurança menor | K3 = K1 | a norma o admite apenas para uso legado, sem proteger dados novos | [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seções 3.1 e 3.4 |
+| Modo CBC sem autenticação | a cifra pode ser alterada: o bloco alterado vira lixo e o bit equivalente muda no bloco seguinte | o CBC cifra, mas não verifica integridade | usar um modo autenticado | laboratório (Parte B) |
+| IV previsível no CBC | quem prevê o IV pode testar hipóteses sobre o texto claro | a norma exige IV imprevisível | gerar o IV aleatoriamente a cada mensagem | [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final), seção 6.2 |
+| Contar a chave como 64 bits | superestima o espaço de chaves | os 8 bits de paridade não entram no cálculo | considerar 56 bits úteis (ou 168, no 3TDEA) | [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final) |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Parte A (subchaves, rodadas e função f):** com a chave de 8 bytes e o bloco em hexadecimal, o laboratório mostra as 16 subchaves de 48 bits (com a rotação de C e D a cada rodada), o bloco passando pela IP, pelas 16 rodadas e pela IP^-1, e a função f de uma rodada, com a expansão, as caixas S e a permutação. Há uma conferência com o exemplo clássico e com o OpenSSL.
+- **Parte B (DES, força bruta e Triple DES):** três cenários. O DES em CBC com Alice, Bob e Eva (com a opção de Eva inverter um bit da cifra). A busca exaustiva de Eva, limitada a poucos bits desconhecidos para caber no navegador, com o cálculo do que a chave inteira exigiria. E o Triple DES com as três chaves, comparado ao DES simples.
+- **Parte C (propriedades do DES):** o efeito avalanche ao mudar um bit do texto ou da chave, a propriedade do complemento, as chaves fracas e semifracas, e uma comparação entre as cifras.
+
+Cenários recomendados, nesta ordem:
+
+1. **Parte A:** execute o bloco com a chave e o bloco de exemplo e compare com o exemplo clássico.
+2. **Parte B, DES em CBC sem adulteração:** Bob recupera a mensagem original.
+3. **Parte B, CBC com adulteração:** o bloco alterado por Eva vira lixo, e o mesmo bit é invertido no bloco seguinte.
+4. **Parte B, força bruta:** aumente os bits desconhecidos e observe como o número de chaves e o tempo crescem, e compare com 2^56.
+5. **Parte B, Triple DES:** confira que a saída difere da do DES simples com K1.
+6. **Parte C:** mude um bit da chave no efeito avalanche, depois mude um bit de paridade e veja que nada muda.
+
+### 2.8 Limites do modelo
+
+- A implementação é didática (`src/crypto/des.ts`), com rastro das operações, e é conferida com um exemplo clássico e com o OpenSSL. Não deve proteger dados reais.
+- A busca exaustiva da Parte B é limitada a poucos bits desconhecidos, para caber no navegador. O espaço real de 2^56 chaves não é percorrido.
+- As listas de chaves fracas e semifracas do laboratório (4 fracas e 6 pares de semifracas) coincidem com as do [SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final), seção 3.3.2. Essa seção também menciona 48 chaves "possivelmente fracas", que produzem só quatro subchaves distintas, e que o laboratório não lista.
+- A propriedade do complemento (E(~K, ~P) = ~E(K, P)) é verificada pelo laboratório, mas não consta nas normas consultadas.
+- As tabelas completas de IP, E, P, PC-1 e PC-2 e as oito caixas S não são reproduzidas aqui. Para o texto de cada tabela, consulte a [FIPS 46-3](https://csrc.nist.gov/pubs/fips/46-3/final).
+- O modo CBC é o único do laboratório, com IV de 64 bits e preenchimento PKCS#7, cujo texto de referência não foi consultado.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -307,6 +543,7 @@ Significado e finalidade das siglas usadas neste documento.
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 | **PKCS** | Public-Key Cryptography Standards, padrões de criptografia de chave pública | série de padrões da RSA Laboratories, como o PKCS #1 (RSA) e o PKCS #5 (senhas) |
 | **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
+| **TDEA** | Triple Data Encryption Algorithm, algoritmo triplo de criptografia de dados | aplica o DES três vezes (cifrar, decifrar, cifrar) com três chaves; retirado pelo NIST em 2024 ([SP 800-67 Rev. 2](https://csrc.nist.gov/pubs/sp/800/67/r2/final)) |
 | **TLS** | Transport Layer Security, segurança da camada de transporte | protocolo que cifra e autentica a comunicação entre cliente e servidor; sucessor do SSL |
 | **UTF-8** | Unicode Transformation Format, 8 bits | codificação de texto Unicode em bytes, compatível com o ASCII |
 | **XOR** | Exclusive OR, ou exclusivo | operação bit a bit que combina o texto claro com o fluxo de chave e é a sua própria inversa |

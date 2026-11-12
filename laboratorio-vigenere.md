@@ -92,6 +92,80 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: do tamanho da chave à palavra-chave.
 
+### 2.2 O problema que a cifra de Vigenère resolve (e por que também caiu)
+
+Na substituição simples, a frequência das letras do português aparece intacta no texto cifrado. A **cifra de Vigenère** tenta **achatar** essas frequências: em vez de um único alfabeto, usa **vários**. A chave é uma palavra, e cada letra da chave define um César diferente, aplicado em revezamento. A mesma letra clara vira letras cifradas diferentes, conforme a posição.
+
+O ganho é real: a análise de frequência simples deixa de funcionar sobre o texto inteiro. Mas o revezamento é **periódico**. Se Eva descobrir o tamanho da chave, o texto se divide em colunas, e cada coluna é um César, que ela já sabe quebrar. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma para essa cifra. A descrição segue o código do laboratório, e os livros de referência não foram consultados.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Alfabeto | 26 letras, de A a Z | sem acentos, números nem pontuação |
+| Chave | palavra de 1 a 20 letras | no laboratório, o tamanho máximo é 20 |
+| Espaço de chaves | 26^m para uma chave de m letras | por exemplo, 26^7 = 8.031.810.176 para m = 7 |
+| Chave com m = 1 | equivale ao César | |
+| Período da chave | o menor tamanho que, repetido, reproduz a chave | "ABAB" tem período 2, e o laboratório usa o período mínimo |
+| Índice de coincidência do português | 0,0745 (valor do laboratório) | |
+| Índice de coincidência de um texto aleatório | 1/26 ≈ 0,0385 | |
+| Repetições do Kasiski | trechos de 3 letras ou mais | o laboratório começa em 3 letras |
+
+### 2.4 O algoritmo
+
+**Cifrar.** A letra P na posição i é cifrada com a letra K_(i mod m) da chave: C = (P + K) mod 26. **Decifrar** é P = (C - K) mod 26.
+
+**Exemplo.** Com a chave LEMON, o texto ATTACKATDAWN vira LXFOPVEFRNHR. As cinco primeiras letras usam L, E, M, O e N, e a chave recomeça em seguida. Note que as duas letras A de ATTACK viram letras diferentes (L e O), e que o T repetido vira X e F. Com a chave SEGREDO, o texto ATAQUE do laboratório vira SXGHYH.
+
+**A criptoanálise de Eva** descobre primeiro o tamanho m da chave e depois cada letra:
+
+| Passo | Método | O que faz |
+| --- | --- | --- |
+| 1. Tamanho da chave (repetições) | **teste de Kasiski** | procura trechos repetidos no texto cifrado; a distância entre repetições costuma ser múltipla do tamanho da chave |
+| 2. Tamanho da chave (estatística) | **índice de coincidência por tamanho candidato** | para cada m, divide o texto em m colunas e calcula o IC médio; o IC sobe para perto do português quando m é o tamanho verdadeiro (ou um múltiplo dele) |
+| 3. Estimativa de Friedman | IC do texto inteiro | dá uma estimativa do tamanho da chave a partir de um único número |
+| 4. Letras da chave | análise de frequência por coluna | cada coluna foi cifrada por um César com uma única letra da chave; o deslocamento de menor χ² é essa letra |
+| 5. Texto claro | decifrar com a chave encontrada | |
+
+O laboratório escolhe o **menor m** cujo IC médio fica próximo do máximo, porque os múltiplos do tamanho verdadeiro também têm IC alto.
+
+**Por que o Kasiski funciona.** Se o mesmo trecho do texto claro cai na mesma posição da chave em duas ocorrências, ele gera o mesmo trecho cifrado. A distância entre as duas é então um múltiplo do tamanho da chave. Eva reúne essas distâncias e vê qual divisor aparece mais.
+
+### 2.5 O formato dos dados
+
+A cifra de Vigenère não define formato de mensagem nem campos em bits. O laboratório mostra a cifragem e a decifragem passo a passo e, em duas etapas, a criptoanálise de Eva: o **tamanho da chave** (Kasiski e IC por coluna) e a **chave letra a letra** (frequência de cada coluna). Em um cenário, Eva também **altera uma letra** do texto cifrado, e a cifra não detecta a alteração.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Chave curta em um texto longo | Eva acha o tamanho da chave e quebra cada coluna | a chave se repete muitas vezes | chave tão longa quanto a mensagem e usada uma só vez é o one-time pad (laboratório correspondente) | laboratório |
+| Reutilizar a mesma chave em muitas mensagens | mais texto cifrado com o mesmo período | a periodicidade é a fraqueza | trocar a chave; ainda assim, a cifra é fraca | laboratório |
+| Escolher uma chave com repetição interna ("ABAB") | o tamanho efetivo é menor que o aparente | o período mínimo é 2, não 4 | o laboratório calcula o período mínimo da chave | laboratório |
+| Escolher uma palavra comum como chave | Eva pode testar um dicionário | o espaço efetivo de palavras é pequeno | chave aleatória; aqui o laboratório usa a palavra só para fins didáticos | laboratório |
+| Texto curto | o IC e o Kasiski ficam pouco confiáveis | poucas repetições e colunas pequenas demais | nesse caso, a estatística do ataque falha, e não a cifra se torna forte | laboratório |
+| Achar que múltiplas letras de chave fazem a cifra segura | o ataque é só mais trabalhoso | cada coluna continua sendo um César | usar uma cifra moderna | laboratório |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Alice, Bob e Eva:** Alice cifra com a chave SEGREDO, Bob decifra e Eva só vê o texto cifrado. Eva calcula as repetições do Kasiski, o IC por tamanho candidato e a estimativa de Friedman, escolhe o tamanho da chave, recupera cada letra por frequência e decifra.
+
+Cenário recomendado: **Vigenère e criptoanálise de Eva**, com a chave SEGREDO.
+
+1. Veja as repetições do Kasiski e os divisores das distâncias.
+2. Compare o IC por tamanho de chave: ele sobe em 7 e nos seus múltiplos.
+3. Veja as letras recuperadas coluna a coluna e confira que a chave achada é SEGREDO.
+
+### 2.8 Limites do modelo
+
+- É uma cifra histórica e não oferece segurança.
+- A chave tem de 1 a 20 letras, e o texto é normalizado (26 letras, sem acentos).
+- Textos curtos tornam o ataque estatístico pouco confiável.
+- A estimativa de Friedman e o teste de Kasiski são aproximações: o laboratório confere o resultado com o IC médio por coluna.
+- Kasiski (1863), Friedman e os livros de referência não foram conferidos em fonte primária.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes

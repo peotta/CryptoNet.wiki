@@ -130,6 +130,145 @@ sequenceDiagram
 
 *Figura 2.1.4 (sequência).* Modo híbrido com X25519.
 
+### 2.2 O problema que o ML-KEM resolve
+
+O RSA, o Diffie-Hellman e o ECDH baseiam-se na fatoração e no logaritmo discreto. A [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (seção 1.2) observa que, se computadores quânticos de grande escala forem construídos, a segurança de muitos sistemas de chave pública hoje comuns ficará em risco, e que o NIST abriu um processo de padronização de criptografia pós-quântica para escolher algoritmos resistentes. O **ML-KEM** (*Module-Lattice-Based Key-Encapsulation Mechanism*), derivado do CRYSTALS-Kyber da terceira rodada, é um mecanismo de **encapsulamento de chave**: ele estabelece uma chave secreta compartilhada, e é considerado seguro mesmo contra adversários com um computador quântico.
+
+Um KEM (*Key-Encapsulation Mechanism*) tem três operações. Alice gera um par de chaves, composto da **chave de encapsulamento** (pública) e da **chave de desencapsulamento** (privada). Bob usa a chave de encapsulamento para gerar uma chave compartilhada de 32 bytes e um **texto cifrado**. Alice usa o texto cifrado e a chave de desencapsulamento para recuperar a mesma chave. Quem só observa o canal vê a chave de encapsulamento e o texto cifrado, mas não a chave compartilhada. A [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) evita os termos "chave pública" e "chave privada" e usa os termos específicos acima.
+
+A segurança vem do problema **Module-LWE** (*Learning With Errors*): dado um sistema de equações lineares com **ruído** pequeno, achar o segredo é difícil, ainda que sem o ruído a eliminação de Gauss o revele. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre a norma.** A [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) especifica o ML-KEM. Ela constrói um esquema de cifragem de chave pública, o K-PKE, a partir do problema MLWE, e o converte em um KEM pela transformação de Fujisaki-Okamoto, o que lhe dá a segurança IND-CCA2. A norma afirma que o **K-PKE não é IND-CCA2 e não deve ser usado isoladamente** (seção 3.2).
+
+### 2.3 Parâmetros e tamanhos
+
+A [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (seção 8, Tabela 2) aprova três conjuntos de parâmetros, todos com n = 256 e q = 3329.
+
+| Conjunto | k | η1 | η2 | d_u | d_v | Categoria de segurança |
+| --- | --- | --- | --- | --- | --- | --- |
+| ML-KEM-512 | 2 | 3 | 2 | 10 | 4 | 1 |
+| ML-KEM-768 | 3 | 2 | 2 | 10 | 4 | 3 |
+| ML-KEM-1024 | 4 | 2 | 2 | 11 | 5 | 5 |
+
+A [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (seção 8) recomenda o **ML-KEM-768 como o conjunto padrão**, por dar uma grande margem de segurança a um custo razoável de desempenho. As três categorias correspondem à resistência de uma cifra de bloco ou de uma função de hash de referência, e não a um único número de bits.
+
+| Conjunto | Chave de encapsulamento | Chave de desencapsulamento | Texto cifrado | Chave compartilhada |
+| --- | --- | --- | --- | --- |
+| ML-KEM-512 | 800 bytes | 1632 bytes | 768 bytes | 32 bytes |
+| ML-KEM-768 | 1184 bytes | 2400 bytes | 1088 bytes | 32 bytes |
+| ML-KEM-1024 | 1568 bytes | 3168 bytes | 1568 bytes | 32 bytes |
+
+Os tamanhos seguem as fórmulas 384k + 32 (chave de encapsulamento), 768k + 96 (chave de desencapsulamento) e 32(d_u·k + d_v) (texto cifrado). Para comparação, a chave de um lado no X25519 tem 32 bytes ([RFC 7748](https://www.rfc-editor.org/rfc/rfc7748)). A taxa de falha de desencapsulamento (Tabela 1) é de 2^-138,8, 2^-164,8 e 2^-174,8 para os três conjuntos.
+
+### 2.4 O algoritmo: gerar, encapsular e desencapsular
+
+As três funções de hash da [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (seção 4.1) são H = SHA3-256, J = SHAKE256 com saída de 32 bytes e G = SHA3-512.
+
+| Etapa | Quem | O que faz | Referência |
+| --- | --- | --- | --- |
+| Geração das chaves | Alice | sorteia as sementes d e z (32 bytes cada); executa o K-PKE.KeyGen(d); a chave de encapsulamento ek é a chave de cifragem do K-PKE; a de desencapsulamento é dk = dkPKE, ek, H(ek) e z | Algoritmos 16 e 19 |
+| Encapsulamento | Bob | sorteia m (32 bytes); calcula (K, r) = G(m, H(ek)); o texto cifrado é c = K-PKE.Encrypt(ek, m, r); a chave compartilhada é K | Algoritmos 17 e 20 |
+| Desencapsulamento | Alice | decifra c e obtém m'; calcula (K', r') = G(m', h); recifra para obter c'; calcula K̄ = J(z, c); se c ≠ c', usa K̄ no lugar de K'; devolve a chave | Algoritmos 18 e 21 |
+
+**Rejeição implícita.** No desencapsulamento, Alice recifra o m' recuperado e compara o resultado com o texto cifrado recebido. Se forem diferentes, **ela não devolve um erro**: devolve uma chave derivada por J(z, c), a partir do valor secreto z guardado na chave de desencapsulamento. A norma (seção 6.3) exige que o indicador dessa comparação seja destruído antes do fim do algoritmo, e proíbe devolvê-lo de qualquer forma. Com isso, Eva, que altera o texto cifrado, não recebe nenhum sinal sobre o que aconteceu.
+
+**O ruído.** Para ver a ideia do problema, o laboratório tem uma parte com o LWE em escala minúscula: um segredo s de dimensão 3, uma matriz pública A de 8 linhas, o módulo primo q = 97 e erros pequenos e entre -1 e 1. A chave pública é b = A·s + e (mod q). Sem o erro e, b = A·s é um sistema linear, e a eliminação de Gauss recupera s. Com o ruído, as equações ficam levemente inconsistentes.
+
+### 2.5 O formato dos dados
+
+Os três objetos do ML-KEM são cadeias de bytes de tamanho fixo. Os desenhos abaixo são **fora de escala**: cada um tem 32 posições, e os tamanhos verdadeiros (para o ML-KEM-768, k = 3) estão nas tabelas.
+
+#### 2.5.1 A chave de encapsulamento
+
+A chave de encapsulamento (Algoritmo 13, etapa 19) é a codificação em 12 bits por coeficiente do vetor t̂, com 384 bytes por polinômio e k polinômios, seguida da semente pública ρ de 32 bytes. Com k = 3, são 1152 + 32 = 1184 bytes.
+
+```mermaid
+packet-beta
+  0-28: "t codificado (384·k bytes)"
+  29-31: "ρ"
+```
+
+*Esquema 1 (chave de encapsulamento do ML-KEM-768, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| t codificado | 0 a 28 | 384·k = 1152 bytes | o vetor t = A·s + e, em 12 bits por coeficiente |
+| ρ | 29 a 31 | 32 bytes | semente pública que regenera a matriz A |
+
+#### 2.5.2 O texto cifrado
+
+O texto cifrado (Algoritmo 14) é c = c1 seguido de c2: c1 é o vetor u comprimido em d_u bits por coeficiente, e c2 é o polinômio v comprimido em d_v bits por coeficiente. Com k = 3, d_u = 10 e d_v = 4, são 960 + 128 = 1088 bytes.
+
+```mermaid
+packet-beta
+  0-27: "c1 (32·d_u·k bytes)"
+  28-31: "c2"
+```
+
+*Esquema 2 (texto cifrado do ML-KEM-768, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| c1 | 0 a 27 | 32·d_u·k = 960 bytes | o vetor u, comprimido |
+| c2 | 28 a 31 | 32·d_v = 128 bytes | o polinômio v, comprimido, que carrega a mensagem m |
+
+#### 2.5.3 A chave de desencapsulamento
+
+A chave de desencapsulamento (Algoritmo 16, etapa 3) concatena a chave de decifragem do K-PKE, a chave de encapsulamento, o hash da chave de encapsulamento e o valor z da rejeição implícita. Com k = 3, são 1152 + 1184 + 32 + 32 = 2400 bytes.
+
+```mermaid
+packet-beta
+  0-14: "dkPKE (384·k bytes)"
+  15-29: "ek (384·k + 32 bytes)"
+  30-30: "h"
+  31-31: "z"
+```
+
+*Esquema 3 (chave de desencapsulamento do ML-KEM-768, fora de escala).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| dkPKE | 0 a 14 | 384·k = 1152 bytes | o segredo s, em 12 bits por coeficiente |
+| ek | 15 a 29 | 384·k + 32 = 1184 bytes | a chave de encapsulamento, repetida para a recifragem |
+| h | 30 | 32 bytes | H(ek), o hash da chave de encapsulamento |
+| z | 31 | 32 bytes | o valor secreto da rejeição implícita |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Reusar a aleatoriedade m do encapsulamento | duas chaves compartilhadas iguais, e o texto cifrado se repete | m define K e r | sortear m novo, com um gerador aprovado, a cada encapsulamento | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 3.3 |
+| Usar o K-PKE isoladamente | falta a segurança IND-CCA2 | a transformação de Fujisaki-Okamoto é o que a garante | usar sempre o ML-KEM completo | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seções 3.2 e 3.3 |
+| Devolver um erro quando o texto cifrado é inválido | Eva descobre se uma alteração foi aceita e pode montar um ataque de texto cifrado escolhido | o indicador da comparação é um dado secreto | rejeição implícita: devolver a chave derivada de z, sem sinalizar | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 6.3 |
+| Encapsular com chave de encapsulamento não verificada | operação sobre valores fora do intervalo | o texto pode ter coeficientes maiores que q - 1 | verificar o tamanho e refazer ByteEncode12(ByteDecode12(ek)), que deve igualar a ek | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 7.2 |
+| Desencapsular sem verificar o texto cifrado | falha de tamanho não detectada | o texto tem tamanho fixo, 32(d_u·k + d_v) | verificar o tamanho a cada desencapsulamento | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 7.3 |
+| Guardar as sementes d e z sem proteção | as sementes regeneram a chave de desencapsulamento | quem as tem calcula dk | proteger as sementes como a própria chave de desencapsulamento | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 7.1 |
+| Combinar o ML-KEM com outro mecanismo sem cuidado | o conjunto pode não ser IND-CCA2 | a segurança de um KEM combinado não é herdada automaticamente | seguir o guia de KEMs do NIST citado na [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 3.3 |
+| Escolher o conjunto de parâmetros sem pensar na transição futura | uma troca posterior para um conjunto mais forte é custosa | o conjunto fica embutido nos protocolos e nos dados | usar o conjunto mais forte viável, com o ML-KEM-768 como padrão | [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), seção 8 |
+| LWE sem ruído (parte A do laboratório) | o segredo é recuperado por eliminação de Gauss | b = A·s é um sistema linear | ruído suficiente e parâmetros reais | laboratório |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Parte A (LWE em escala didática):** a matriz pública, o segredo de Alice, o ruído e a chave pública b = A·s + e, a cifragem de um bit por Bob e a decifragem por Alice, com o ruído de -1 a 1 e sem ruído (cenário inseguro, em que Eva resolve o sistema).
+- **Parte B (ML-KEM-768):** a geração do par de chaves, o encapsulamento por Bob, o desencapsulamento por Alice e o que Eva observa. Com Eva invertendo um bit do texto cifrado, o laboratório mostra a rejeição implícita: Alice obtém uma chave diferente, sem erro.
+- **Parte C (tamanhos, híbrido e migração):** a comparação dos tamanhos de X25519, P-256, ML-KEM e do modo híbrido, e a ideia de migração.
+
+Cenários recomendados, nesta ordem:
+
+1. **Parte A, com ruído (±1) e n = 3:** acompanhe a chave pública, a cifragem de um bit e a decifragem.
+2. **Parte A, sem ruído:** veja que o segredo s é recuperado por eliminação de Gauss.
+3. **Parte B, com Eva observando:** as duas chaves compartilhadas são iguais, e Eva só vê a chave de encapsulamento e o texto cifrado.
+4. **Parte B, com Eva invertendo um bit do texto cifrado:** Alice obtém uma chave diferente e nenhum erro é mostrado.
+5. **Parte C:** compare os tamanhos (1184 bytes da chave de encapsulamento e 1088 do texto cifrado, contra 32 bytes do X25519).
+
+### 2.8 Limites do modelo
+
+- A Parte A usa dimensão 2 ou 3 e módulo 97, só para que cada conta caiba na tela: Eva sempre a quebra.
+- O ML-KEM da Parte B é uma implementação em TypeScript, conferida byte a byte contra o OpenSSL 3.5, sem proteção contra canal lateral (tempo constante, zeroização) e sem os testes de conformidade completos do NIST. Não deve proteger dados reais.
+- Na Parte B, as sementes d, z e m são fixas, para que o resultado seja reproduzível. Na [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final), elas devem ser sorteadas por um gerador aprovado a cada uso.
+- O laboratório trata só do estabelecimento de chaves. O modo híbrido com o X25519 é descrito na Parte C, mas não é executado, e as assinaturas pós-quânticas (ML-DSA e SLH-DSA, [FIPS 204](https://csrc.nist.gov/pubs/fips/204/final) e [FIPS 205](https://csrc.nist.gov/pubs/fips/205/final)) não estão implementadas.
+- Os algoritmos foram lidos na [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) pela estrutura das etapas, porque os símbolos matemáticos do PDF se perderam na extração; o guia de KEMs do NIST, a especificação do modo híbrido no TLS e a [FIPS 202](https://csrc.nist.gov/pubs/fips/202/final) não foram consultados.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes

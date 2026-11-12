@@ -105,6 +105,132 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: validação do AP-REQ pelo serviço.
 
+### 2.2 O problema que o Kerberos resolve
+
+Em uma rede insegura, um usuário precisa provar quem é a vários serviços, **sem enviar a senha pela rede** e sem digitá-la a cada acesso. O Kerberos resolve isso com um **terceiro de confiança**, o centro de distribuição de chaves (KDC, *Key Distribution Center*), que conhece a chave secreta de cada participante. O cliente prova a sua identidade ao KDC uma vez e recebe **tíquetes**, que apresenta aos serviços. O serviço confia no tíquete porque ele foi cifrado com a chave do próprio serviço, que só o KDC e o serviço conhecem.
+
+A [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120) especifica o Kerberos versão 5. Ela está **vigente**: nenhuma RFC a obsoleta, mas foi atualizada por várias outras, e a [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) define o uso do AES e da derivação de chave a partir da senha. O laboratório mostra a lógica do protocolo (tíquetes, chaves de sessão, autenticadores, carimbos de tempo), com quatro participantes: Alice, o KDC, Eva e Bob. Os objetivos de aprendizagem estão na Seção 1.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor no laboratório | Observação |
+| --- | --- | --- |
+| Reino (*realm*) | UNB.BR | o laboratório usa um só reino |
+| Principais | alice (cliente) e bob (serviço) | o KDC reúne o serviço de autenticação (AS) e o de concessão de tíquetes (TGS) |
+| Chave de Alice | PBKDF2-HMAC-SHA-256 sobre a senha, com 4096 iterações e sal "UNB.BR" mais o principal | 256 bits |
+| Chaves do TGS e de Bob | 32 bytes aleatórios | 256 bits |
+| Cifra das mensagens | AES-256-GCM, IV de 12 bytes, etiqueta de 16 bytes | |
+| Tolerância de relógio | 300 s (5 minutos) | valor padrão, ajustável no laboratório |
+| Validade do tíquete | 36000 s (10 horas) | |
+| Atraso da repetição de Eva | 60 s | |
+| Atraso da tentativa de adivinhar a senha | 10 s | |
+
+**O que o laboratório simplifica.** A [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) define a derivação da chave por PBKDF2 com HMAC-SHA-1 e a cifra AES-CTS com HMAC-SHA1; o laboratório usa PBKDF2 com HMAC-SHA-256 e AES-GCM. A [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) adota 4096 iterações como valor padrão, e o laboratório usa o mesmo número. As mensagens do laboratório são serializadas como JSON, e não como estruturas ASN.1 do [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120). O laboratório não interopera com um KDC real.
+
+### 2.4 O algoritmo: três trocas
+
+O protocolo tem três trocas. Em cada uma, o conteúdo secreto vai cifrado com a chave de quem o consome, de modo que Alice carrega o tíquete sem poder lê-lo.
+
+| Troca | Mensagens | O que acontece | Chaves usadas |
+| --- | --- | --- | --- |
+| AS (autenticação) | AS-REQ e AS-REP | Alice pede um tíquete de concessão de tíquetes (TGT). O KDC devolve o TGT e uma chave de sessão K_AT, cifrada com a chave de Alice | a chave de Alice (da senha) decifra a resposta; o TGT vai cifrado com a chave do TGS |
+| TGS (concessão) | TGS-REQ e TGS-REP | Alice apresenta o TGT e um autenticador e pede um tíquete para o serviço de Bob. O KDC devolve o tíquete e a chave K_AB | o autenticador e a resposta usam K_AT; o tíquete de Bob vai cifrado com a chave de Bob |
+| AP (aplicação) | AP-REQ e AP-REP | Alice apresenta a Bob o tíquete e um novo autenticador. Bob decifra o tíquete, obtém K_AB e confere o autenticador; opcionalmente, devolve o carimbo de tempo | o autenticador e a resposta usam K_AB |
+
+**O autenticador** prova que quem apresenta o tíquete conhece a chave de sessão **naquele instante**: é o nome do cliente e um carimbo de tempo, cifrados com a chave de sessão. Na troca AP, a devolução do carimbo por Bob dá a **autenticação mútua**: a [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120) (seção 3.2.4) manda que a resposta repita o carimbo e os microssegundos do cliente. A norma observa que, no Kerberos 4, a resposta somava 1 ao carimbo, o que o formato da versão 5 torna desnecessário.
+
+**A pré-autenticação.** Por padrão, o KDC entrega a resposta a quem a pedir. Com a pré-autenticação por carimbo cifrado ([RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 5.2.7.2), o cliente envia o seu horário cifrado com a sua chave, e o KDC só responde a quem prova conhecê-la. O laboratório tem essa opção.
+
+**A verificação do servidor** ([RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 3.2.3). Bob decifra o tíquete com a sua chave e o autenticador com a chave de sessão, compara o nome e o reino do cliente no tíquete e no autenticador, e confere se o horário do autenticador difere do dele em no máximo a tolerância de relógio (por exemplo, 5 minutos). A norma exige que o servidor, a menos que tenha outra defesa contra repetição, **guarde os autenticadores recebidos dentro dessa tolerância** (o *replay cache*) e rejeite a repetição com o erro KRB_AP_ERR_REPEAT.
+
+### 2.5 O formato dos dados
+
+As estruturas do [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120) são definidas em ASN.1 (*Abstract Syntax Notation One*), sem desenho de bits. As tabelas abaixo mostram os campos da norma e o que o laboratório guarda em cada um.
+
+#### 2.5.1 O tíquete
+
+O Ticket ([RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 5.3) tem a versão (tkt-vno, igual a 5), o reino, o nome do serviço e a parte cifrada (enc-part), cifrada **com a chave do serviço** (uso de chave 2). A parte cifrada (EncTicketPart) traz:
+
+| Campo da norma | Função | No laboratório |
+| --- | --- | --- |
+| flags | opções e indicadores (encaminhável, inicial, pré-autenticado e outros) | não representado |
+| key | a chave de sessão compartilhada entre o cliente e o serviço | kab (no tíquete de Bob) e kat (no TGT), em hexadecimal |
+| crealm e cname | o reino e o nome do cliente | o principal "alice" |
+| transited | os reinos que participaram da autenticação | não representado (um só reino) |
+| authtime, starttime e endtime | quando o cliente se autenticou, quando o tíquete começa e quando expira | início e fim, em segundos Unix; o fim é o início mais 36000 s |
+| renew-till | limite de renovação | não representado |
+| caddr e authorization-data | endereços e dados de autorização | não representados |
+
+#### 2.5.2 O autenticador
+
+O Authenticator ([RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 5.5.1) é cifrado com a chave de sessão e tem estes campos:
+
+| Campo da norma | Função | No laboratório |
+| --- | --- | --- |
+| authenticator-vno | versão do formato (5) | não representado |
+| crealm e cname | reino e nome do cliente, que o servidor compara com os do tíquete | o principal "alice" |
+| cksum | soma de verificação opcional | não representada |
+| cusec e ctime | microssegundos e hora do cliente | um só carimbo de tempo, em segundos |
+| subkey e seq-number | subchave e número de sequência opcionais | não representados |
+| authorization-data | dados de autorização opcionais | não representados |
+
+#### 2.5.3 A mensagem cifrada do laboratório
+
+Toda mensagem cifrada do laboratório (a resposta AS, o TGT, o tíquete de Bob, os autenticadores e as respostas) tem o mesmo formato: o IV de 12 bytes, o texto cifrado (um JSON) e a etiqueta do AES-GCM de 16 bytes no fim. O desenho usa **uma posição por byte** e mostra um trecho de 20 bytes do texto cifrado.
+
+```mermaid
+packet-beta
+  0-11: "IV (12 bytes)"
+  12-31: "Texto cifrado (JSON, variável)"
+  32-47: "Etiqueta (16 bytes)"
+```
+
+*Esquema 1 (mensagem cifrada do laboratório; cada posição do desenho vale 1 byte).*
+
+| Campo | Bits no desenho | Tamanho | Função |
+| --- | --- | --- | --- |
+| IV | 0 a 11 | 12 bytes | valor único por mensagem, sorteado pelo laboratório |
+| Texto cifrado | 12 a 31 | igual ao do JSON | o conteúdo (chave de sessão, nome, tempos), combinado com o fluxo de chaves |
+| Etiqueta de autenticação | 32 a 47 | 16 bytes (128 bits) | detecta alteração ou chave errada; a decifragem devolve nulo se ela falhar |
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Servidor sem registro de autenticadores | Eva repete o autenticador capturado e o servidor aceita, se estiver dentro da tolerância de relógio | o autenticador é válido por um intervalo, e a repetição parece legítima | guardar os autenticadores recebidos nesse intervalo e rejeitar a repetição | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 3.2.3 |
+| Perder o registro de autenticadores | uma repetição futura é aceita | o servidor esqueceu o que já viu | rejeitar todos os pedidos até passar o intervalo de tolerância | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 3.2.3 |
+| Relógios dessincronizados além da tolerância | o servidor rejeita pedidos legítimos (KRB_AP_ERR_SKEW) | a verificação usa o horário do servidor e o do cliente | relógios sincronizados; a norma cita 5 minutos como exemplo | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 3.2.3 |
+| Senha fraca | Eva testa palavras de um dicionário contra a resposta que o KDC lhe entregou, sem consultar o KDC de novo | a resposta vem cifrada com uma chave derivada da senha | senha forte; exigir a pré-autenticação | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 10 |
+| Não exigir a pré-autenticação | qualquer um obtém uma resposta cifrada para qualquer principal | o KDC não sabe se o pedido é legítimo | exigir a pré-autenticação no reino (a norma a recomenda fortemente) | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 10 |
+| Chave de serviço derivada de senha | um cliente pede um tíquete e tenta adivinhar a chave do serviço contra ele | a chave de serviço fraca fica exposta no tíquete | chaves de serviço geradas ao acaso | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 10 |
+| Usar cifras antigas (DES, 3DES, RC4) | menos segurança | são algoritmos fracos ou obsoletos | usar o AES; a [RFC 8429](https://www.rfc-editor.org/rfc/rfc8429) recomenda não implementar o 3DES e o RC4, e a [RFC 6649](https://www.rfc-editor.org/rfc/rfc6649) faz o mesmo para o DES | [RFC 8429](https://www.rfc-editor.org/rfc/rfc8429); [RFC 6649](https://www.rfc-editor.org/rfc/rfc6649) |
+| Vazamento da chave de um principal | o intruso se passa por ele ou por qualquer serviço perante ele | as chaves são o segredo do protocolo | manter as chaves em segredo | [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120), seção 10 |
+
+### 2.7 O que cada parte do laboratório mostra
+
+O laboratório tem uma só parte, com quatro participantes (Alice, o KDC, Eva e Bob), e executa as três trocas com cifras reais da Web Crypto.
+
+- **Troca completa com Eva no canal:** Alice obtém o TGT, o tíquete de Bob e se apresenta. Eva vê as mensagens, mas só texto cifrado.
+- **Repetição do autenticador:** Eva reapresenta o autenticador capturado, depois de um atraso. Com o registro de autenticadores ligado, Bob a rejeita; desligado, a repetição dentro da tolerância é aceita.
+- **Adivinhar a senha:** Eva pede ao KDC uma resposta para Alice e testa um dicionário. Com a pré-autenticação ligada, o KDC não responde a Eva.
+
+Cenários recomendados, nesta ordem:
+
+1. **Troca completa:** acompanhe as chaves de cada participante e confira que Bob aceita Alice e que Alice confirma Bob (autenticação mútua).
+2. **Repetição sem registro:** a repetição dentro da tolerância de 300 s é aceita.
+3. **Repetição com registro:** Bob guarda o autenticador e rejeita a repetição.
+4. **Senha fraca, sem pré-autenticação:** Eva acha a senha no dicionário.
+5. **Com pré-autenticação:** o KDC só responde a quem prova conhecer a chave de Alice, e a tentativa de Eva falha.
+
+### 2.8 Limites do modelo
+
+- As chaves derivam da senha por PBKDF2 com SHA-256, e as mensagens usam AES-256-GCM. A [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962) define PBKDF2 com HMAC-SHA-1 e AES-CTS com HMAC-SHA1. O laboratório não interopera com um KDC real.
+- Os tíquetes e as mensagens são JSON, e não estruturas ASN.1: não há flags, campos transitados, endereços, subchaves, números de sequência nem dados de autorização.
+- Há um só reino, e não há delegação, renovação de tíquetes nem referências entre reinos.
+- O KDC reúne o AS e o TGS. A defesa por FAST ([RFC 6113](https://www.rfc-editor.org/rfc/rfc6113), framework de pré-autenticação) é apenas citada, e o laboratório não a implementa.
+- Não foram consultadas as RFCs que atualizam a [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120) (entre elas a [RFC 6113](https://www.rfc-editor.org/rfc/rfc6113), a [RFC 8062](https://www.rfc-editor.org/rfc/rfc8062) e a [RFC 8553](https://www.rfc-editor.org/rfc/rfc8553)), a [RFC 4121](https://www.rfc-editor.org/rfc/rfc4121) (GSS-API) e a [RFC 9141](https://www.rfc-editor.org/rfc/rfc9141), que atualiza a [RFC 3962](https://www.rfc-editor.org/rfc/rfc3962).
+- A implementação é didática, sem proteção contra canal lateral, e não deve proteger dados reais.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -421,6 +547,7 @@ Significado e finalidade das siglas usadas neste documento.
 | --- | --- | --- |
 | **ACM** | Association for Computing Machinery | sociedade científica que edita periódicos e anais de computação, como o Communications of the ACM |
 | **AES** | Advanced Encryption Standard, padrão de criptografia avançado | cifra de bloco de 128 bits com chaves de 128, 192 ou 256 bits, padronizada no [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) |
+| **AES-GCM** | AES no modo Galois/Counter | cifra autenticada de uso corrente no TLS e em armazenamento: cifra e detecta alteração com a mesma chave |
 | **AP** | Application Protocol (exchange), troca com a aplicação | troca em que o cliente apresenta o tíquete e o autenticador ao serviço |
 | **API** | Application Programming Interface, interface de programação de aplicações | conjunto de funções que um programa oferece a outros, como a Web Crypto API usada no navegador |
 | **AS** | Authentication Service, serviço de autenticação | parte do KDC que verifica o cliente e entrega o tíquete de concessão de tíquetes (TGT) |
@@ -428,9 +555,12 @@ Significado e finalidade das siglas usadas neste documento.
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
 | **FAST** | Flexible Authentication Secure Tunneling | túnel que protege o pedido inicial do Kerberos contra a adivinhação de senha offline ([RFC 6113](https://www.rfc-editor.org/rfc/rfc6113)) |
 | **GSS-API** | Generic Security Service Application Program Interface | interface genérica que as aplicações usam para obter autenticação do Kerberos ([RFC 4121](https://www.rfc-editor.org/rfc/rfc4121)) |
+| **IV** | Initialization Vector, vetor de inicialização | valor que torna distintas duas cifragens com a mesma chave; em geral público, mas único ou imprevisível conforme o modo |
 | **JSON** | JavaScript Object Notation | formato de texto para dados estruturados; no laboratório do Kerberos, serializa o conteúdo dos tíquetes |
 | **KDC** | Key Distribution Center, centro de distribuição de chaves | terceiro de confiança do Kerberos que conhece a chave de cada participante e emite tíquetes |
 | **PBKDF2** | Password-Based Key Derivation Function 2 | deriva uma chave de uma senha repetindo um HMAC muitas vezes, para encarecer a adivinhação ([RFC 8018](https://www.rfc-editor.org/rfc/rfc8018)) |
+| **RC4** | Rivest Cipher 4 | cifra de fluxo antiga, hoje proibida em protocolos modernos por vieses no fluxo de chaves |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
 | **SHA-256** | Secure Hash Algorithm, saída de 256 bits | hash da família SHA-2 de uso mais comum |
 | **TGS** | Ticket-Granting Service, serviço de concessão de tíquetes | parte do KDC que troca o TGT por tíquetes de serviço |
 | **TGT** | Ticket-Granting Ticket, tíquete de concessão de tíquetes | tíquete emitido pelo AS, que permite pedir tíquetes de serviço sem repetir a senha |

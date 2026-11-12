@@ -98,6 +98,90 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: o procedimento da Bombe.
 
+### 2.2 O problema que a Bombe resolve
+
+A Enigma tem cerca de 1,59 × 10²⁰ chaves (sem contar os anéis), e Eva não consegue testá-las uma a uma. A **Bombe** reduz o problema com duas ideias:
+
+1. **Separar o painel de plugues do resto.** O painel só troca letras de forma fixa, e a Bombe testa os rotores sem conhecer os plugues.
+2. **Usar um texto provável (*crib*) e as contradições.** Se Eva supõe que uma palavra aparece em certa posição da mensagem, ela sabe que letra clara corresponde a cada letra cifrada. Essas ligações formam um **grafo** (o *menu*), e as **consequências** de uma hipótese de plugue se propagam por ele. Uma contradição **elimina** a posição dos rotores.
+
+Isso corta as 17.576 posições iniciais dos rotores para um punhado de **paradas**, que Eva verifica uma a uma. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma para a Bombe. A descrição segue o código do laboratório. O funcionamento da máquina física e do painel diagonal, e a história do ataque, não foram conferidos contra uma fonte primária.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Posições iniciais testadas | 26³ = 17.576 | todas as posições dos três rotores |
+| Hipóteses de plugue por posição | 26 | uma para cada letra a que a letra de teste pode estar ligada |
+| Texto provável | no mínimo 3 letras | o laboratório recusa um texto provável menor |
+| Menu | uma aresta por tecla do texto provável | liga a letra clara à letra cifrada |
+| Letra de teste | a letra do maior componente do menu, com mais ligações | a hipótese de plugue é feita nela |
+| Paradas verificadas | até 60 | acima disso, o menu é fraco demais e o laboratório não verifica |
+| Dados que Eva supõe conhecer | ordem dos rotores, refletor e anéis | ela procura as posições iniciais e o painel de plugues |
+
+### 2.4 O algoritmo
+
+| Passo | O que acontece |
+| --- | --- |
+| 1. Alinhar o texto provável | Eva escolhe uma posição da mensagem em que supõe que o texto provável aparece e confere que nenhuma letra coincide com a cifrada (a Enigma nunca cifra uma letra nela mesma) |
+| 2. Montar o menu | uma aresta liga cada letra do texto provável à letra cifrada da mesma tecla, e guarda o número da tecla |
+| 3. Contar componentes e laços | laços = arestas - letras + componentes; os laços reforçam as contradições |
+| 4. Escolher a letra de teste | a de maior componente e maior grau |
+| 5. Para cada posição inicial e cada hipótese | calcula a permutação do núcleo (rotores e refletor, sem plugues) de cada tecla do menu e **propaga** a hipótese |
+| 6. Propagar | se a letra a está ligada a y no painel e a tecla k liga a a b, então b está ligada a E_k(y); o painel é simétrico, e se a está ligada a y, então y está ligada a a |
+| 7. Contradição | uma letra com dois plugues diferentes elimina a hipótese; se as 26 hipóteses falham, a posição é eliminada |
+| 8. Verificar as paradas | decifra com a posição e o painel deduzidos, completa o painel e mede a legibilidade do texto |
+
+**O que é uma parada.** É uma posição em que **pelo menos uma** das 26 hipóteses de plugue não levou a contradição. Há **paradas verdadeiras** (a posição certa) e **falsas**, que a verificação de legibilidade descarta.
+
+**Por que os laços importam.** Cada laço do menu fecha um caminho: a consequência de uma hipótese volta a uma letra já deduzida e pode contradizê-la. Com poucos laços, há menos oportunidades de contradição, e sobram mais paradas falsas.
+
+**O resultado no cenário do laboratório.** Com os rotores I, II e III, refletor B, anéis AAA, 10 plugues, posições iniciais QDV e o texto provável RELATORIODOTEMPO no início da mensagem, o laboratório obtém:
+
+| Medida | Valor |
+| --- | --- |
+| Arestas do menu | 16 (uma por letra do texto provável) |
+| Componentes e laços do menu | 2 componentes e 2 laços |
+| Letra de teste | E |
+| Posições eliminadas por contradição | 17.575 de 17.576 |
+| Paradas | 1, na posição QDV |
+| Painel recuperado | AV BS CG DL FU HZ IN KM OW RX |
+
+### 2.5 O formato dos dados
+
+A Bombe não define formato de mensagem nem campos em bits. Os dados são o **menu** (as arestas letra clara, letra cifrada e número da tecla), a **permutação do núcleo** em cada tecla e a **lista de paradas** (posição, plugues deduzidos e letras sem plugue). O laboratório apresenta a configuração do dia, a cifragem na Enigma, o menu, a propagação e as paradas.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar texto previsível nas mensagens | Eva escolhe um texto provável e monta o menu | a Bombe precisa de um texto provável certo | variar o texto e evitar fórmulas fixas | laboratório |
+| Texto provável alinhado errado | nenhuma parada, ou paradas falsas | o menu liga letras que não correspondem | testar outras posições; o laboratório recusa o alinhamento em que uma letra coincide com a cifrada | laboratório (função `bombeMenu`) |
+| Texto provável curto ou com poucos laços | muitas paradas falsas | o menu fraco não gera contradições | texto provável mais longo; acima de 60 paradas o laboratório não verifica | laboratório (`MAX_VERIFIED_STOPS`) |
+| Achar que o painel de plugues, sozinho, protege | a Bombe testa os rotores sem os plugues | o painel é uma troca fixa de letras, e a propagação a contorna | não depender do painel; usar uma cifra moderna | laboratório |
+| Supor que o ataque funciona sem hipóteses | Eva precisa conhecer a ordem dos rotores, o refletor e os anéis | o laboratório fixa essas hipóteses | cada hipótese adicional multiplica o trabalho | laboratório (limites) |
+| Confiar na integridade | Bob decifra um texto adulterado sem perceber | a máquina não detecta alteração | autenticação (laboratório de hash e HMAC) | laboratório |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Alice, Bob e Eva:** Alice e Bob ajustam a máquina do dia, Alice cifra na Enigma, e Eva monta o menu a partir do texto provável, executa a busca nas 17.576 posições, verifica as paradas, completa o painel de plugues e decifra.
+
+Cenário recomendado: **Menu, propagação e paradas**, com os rotores I, II e III, refletor B, posições QDV e o texto provável RELATORIODOTEMPO.
+
+1. Veja o menu e as medidas: arestas, componentes, laços e letra de teste.
+2. Acompanhe a propagação de uma hipótese de plugue até a contradição.
+3. Veja a lista de paradas e a verificação da posição certa (QDV) e do painel recuperado.
+
+### 2.8 Limites do modelo
+
+- É um ataque histórico, e a cifra não oferece segurança.
+- O laboratório supõe que Eva conhece ou supõe a ordem dos rotores, o refletor, os anéis e o texto provável, e procura as posições iniciais e o painel de plugues.
+- Simula a **lógica** da Bombe, não a máquina eletromecânica. A máquina física exigia que o rotor do meio não girasse durante o texto provável; aqui o avanço exato é simulado, e essa restrição não existe.
+- Os números do cenário valem para a configuração e o texto fixos do laboratório; outros textos prováveis e outros menus dão outros números de paradas.
+- O funcionamento da Bombe física e do painel diagonal, a atribuição a Turing e Welchman e a história de Bletchley Park não foram conferidos em fonte primária.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -198,5 +282,6 @@ Significado e finalidade das siglas usadas neste documento.
 | Sigla | Significado | Para que serve |
 | --- | --- | --- |
 | **DOI** | Digital Object Identifier, identificador de objeto digital | identificador permanente de uma publicação, que leva ao artigo pelo endereço doi.org |
+| **HMAC** | Keyed-Hash Message Authentication Code, código de autenticação de mensagem com chave | autentica uma mensagem com uma chave secreta e uma função de hash ([RFC 2104](https://www.rfc-editor.org/rfc/rfc2104)) |
 | **PDF** | Portable Document Format, formato de documento portátil | formato de arquivo das cópias dos artigos citados |
 

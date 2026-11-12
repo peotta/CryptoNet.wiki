@@ -95,6 +95,78 @@ flowchart TD
 
 *Figura 2.1.3 (estrutura interna).* Estrutura interna: função de cifragem e de decifragem.
 
+### 2.2 O problema que as cifras de César e afim resolvem (e por que deixaram de servir)
+
+Uma **cifra de substituição monoalfabética** troca cada letra do texto claro por outra, sempre pela mesma regra. A **cifra de César** desloca todas as letras do alfabeto de k posições. A **cifra afim** generaliza o César com uma multiplicação: a letra P (um número de 0 a 25) vira C = (a·P + b) mod 26. O César é o caso a = 1.
+
+Elas resolvem o problema de **esconder o conteúdo de quem lê a mensagem sem conhecer a chave**, mas só o escondem de quem não tenta quebrar a cifra. O espaço de chaves é minúsculo, e a regularidade da língua continua visível no texto cifrado. Por isso servem apenas para ensino: **não oferecem segurança alguma**. Os objetivos de aprendizagem estão na Seção 1.
+
+**Sobre as normas.** Não há norma (RFC, FIPS ou SP) para essas cifras. A descrição segue o código do laboratório, e os livros de referência indicados no cabeçalho não foram consultados para esta fundamentação.
+
+### 2.3 Parâmetros e tamanhos
+
+| Parâmetro | Valor | Observação |
+| --- | --- | --- |
+| Alfabeto | 26 letras, de A a Z | sem acentos, números nem pontuação |
+| Módulo | 26 | todas as contas são feitas módulo 26 |
+| Chave do César | k de 0 a 25 | no laboratório, escrita como a = 1 e b = k |
+| Chave da cifra afim | par (a, b), com b de 0 a 25 e mdc(a, 26) = 1 | o fator a precisa ter inverso módulo 26 |
+| Valores válidos de a | 1, 3, 5, 7, 9, 11, 15, 17, 19, 21, 23 e 25 | 12 valores coprimos com 26 |
+| Espaço de chaves do César | 26 chaves | k = 0 não altera o texto |
+| Espaço de chaves da afim | 12 × 26 = 312 chaves | (a, b) = (1, 0) também não altera o texto |
+| Texto | maiúsculas, sem acentos nem pontuação | o laboratório normaliza o texto antes de cifrar |
+
+### 2.4 O algoritmo
+
+| Operação | Fórmula | Observação |
+| --- | --- | --- |
+| Cifrar (César) | C = (P + k) mod 26 | desloca cada letra k posições |
+| Cifrar (afim) | C = (a·P + b) mod 26 | multiplica e depois desloca |
+| Decifrar (César) | P = (C - k) mod 26 | |
+| Decifrar (afim) | P = a⁻¹·(C - b) mod 26 | a⁻¹ é o inverso de a módulo 26: a·a⁻¹ ≡ 1 (mod 26) |
+| Quebrar (força bruta) | tenta todas as chaves e mede o χ² de cada candidato | o menor χ² é o texto mais parecido com português |
+
+O **teste χ²** (qui-quadrado) compara, letra a letra, a contagem do texto candidato com a esperada pela frequência do português (o laboratório usa a sua tabela, em que o A tem 14,63 % e o E, 12,57 %). Quanto menor o valor, mais o candidato se parece com o português.
+
+**Exemplo (César, k = 3).** Cada letra avança três posições: ATAQUE vira DWDTXH (A→D, T→W, A→D, Q→T, U→X, E→H).
+
+**Exemplo (afim, a = 5 e b = 8).** O inverso de 5 é 21, porque 5 × 21 = 105 = 4 × 26 + 1. Para A (P = 0): C = (5·0 + 8) mod 26 = 8, que é a letra I. Para T (P = 19): C = (5·19 + 8) mod 26 = 103 mod 26 = 25, a letra Z. O texto ATAQUE vira IZIKEC. Para decifrar a letra I (C = 8): P = 21·(8 - 8) mod 26 = 0, a letra A.
+
+**Por que o mdc(a, 26) precisa ser 1.** Se a divide 26 (por exemplo, a = 2 ou a = 13), duas letras diferentes viram a mesma letra cifrada, e a decifragem deixa de ser única. Só os a coprimos com 26 definem uma permutação do alfabeto.
+
+### 2.5 O formato dos dados
+
+As cifras clássicas não definem formato de mensagem nem têm campos em bits. O laboratório mostra a cifragem, o envio e a decifragem passo a passo, com a fórmula e o resultado de cada operação. O código tem uma função (`groupsOfFive`) que agrupa o texto cifrado em blocos de 5 letras, como nas mensagens históricas, o que esconde os limites das palavras.
+
+### 2.6 O que dá errado: erros de uso e defesas
+
+| Erro de uso | Efeito | Por que acontece | Defesa | Fonte |
+| --- | --- | --- | --- | --- |
+| Usar o César ou a cifra afim para proteger algo | Eva recupera o texto em segundos | só há 26 ou 312 chaves, e o computador testa todas | usar uma cifra moderna, como o AES (laboratório correspondente) | laboratório |
+| Confiar no sigilo do algoritmo | a segurança desaparece quando o método é conhecido | o espaço de chaves é pequeno demais para resistir à busca | a segurança deve estar na chave, não no algoritmo (princípio de Kerckhoffs) | princípio de Kerckhoffs, citado como conceito |
+| Escolher a com mdc(a, 26) ≠ 1 | a cifra não é inversível | letras diferentes colidem | validar a chave antes de cifrar; o laboratório recusa valores inválidos | laboratório (função `checkKey`) |
+| Achar que a cifra afim é muito mais forte que o César | continua fácil de quebrar | 312 chaves ainda é uma busca trivial | o aumento do espaço de chaves não basta: é preciso esconder a distribuição de frequências | laboratório |
+| Manter a frequência das letras | Eva descobre a chave sem testar todas | cada letra clara vira sempre a mesma letra cifrada | cifras polialfabéticas (laboratório de Vigenère) escondem parte da frequência | laboratório |
+| Texto curto demais | a análise de frequência pode escolher a chave errada | poucas letras dão uma estatística ruim | nesse caso, o ataque de texto claro conhecido resolve: um par (P, C) basta para recuperar o César | laboratório |
+
+### 2.7 O que cada parte do laboratório mostra
+
+- **Alice, Bob e Eva:** Alice cifra, Bob decifra, e Eva vê o texto cifrado no canal. Eva tenta a força bruta sobre todas as chaves, ordena pelo χ² e confere a chave pela frequência das letras. Em um dos cenários, Eva **altera uma letra** do texto cifrado, e o laboratório mostra que Bob decifra um texto adulterado **sem perceber**: as cifras clássicas não detectam alteração.
+
+Cenários recomendados, nesta ordem:
+
+1. **César sem adulteração:** deslocamento 3. Acompanhe a fórmula da cifragem e confira que a decifragem devolve o texto original.
+2. **Afim, com Eva alterando o texto cifrado:** a = 5 e b = 8. Observe que uma letra trocada produz uma letra errada no texto claro de Bob, e que nada avisa dessa alteração.
+3. **Força bruta sobre o César:** compare os 26 candidatos e veja que o de menor χ² é o texto legível.
+4. **Força bruta sobre a cifra afim:** os 312 candidatos; o laboratório ordena pelo χ².
+
+### 2.8 Limites do modelo
+
+- São cifras históricas e não oferecem segurança alguma.
+- O alfabeto é o de 26 letras, sem acentos. O texto é normalizado (maiúsculas, sem acentos nem pontuação), então **o texto decifrado não recupera a pontuação nem os espaços** do original.
+- A tabela de frequências é a do português do laboratório, e textos muito curtos podem fazer o χ² escolher o candidato errado.
+- Os livros de referência e as atribuições históricas não foram conferidos nesta fundamentação.
+
 > **Aviso:** a partir deste ponto são apresentados os cenários para simulação em laboratório, com Alice, Bob e Eva como participantes.
 
 ## 3. Participantes
@@ -228,5 +300,8 @@ Significado e finalidade das siglas usadas neste documento.
 | **AES** | Advanced Encryption Standard, padrão de criptografia avançado | cifra de bloco de 128 bits com chaves de 128, 192 ou 256 bits, padronizada no [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) |
 | **CBC** | Cipher Block Chaining, encadeamento de blocos cifrados | modo em que cada bloco é combinado por XOR com o bloco cifrado anterior antes de cifrar; exige vetor de inicialização imprevisível |
 | **CTR** | Counter mode, modo contador | transforma uma cifra de bloco em cifra de fluxo cifrando contadores sucessivos |
+| **FIPS** | Federal Information Processing Standards, padrões federais de processamento de informação | padrões do NIST de uso obrigatório nos órgãos americanos, como o [FIPS 197](https://csrc.nist.gov/pubs/fips/197/final) (AES) e o [FIPS 203](https://csrc.nist.gov/pubs/fips/203/final) (ML-KEM) |
 | **GCM** | Galois/Counter Mode, modo de Galois com contador | modo de operação que cifra em modo contador e autentica com um hash universal; é um modo AEAD ([SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final)) |
+| **RFC** | Request for Comments, pedido de comentários | documento numerado do IETF que define ou descreve um protocolo da Internet; cada documento do projeto cita as RFCs com link para o RFC Editor |
+| **SP** | Special Publication, publicação especial | série de recomendações do NIST, como a [SP 800-38A](https://csrc.nist.gov/pubs/sp/800/38/a/final) (modos de operação) e a [SP 800-38D](https://csrc.nist.gov/pubs/sp/800/38/d/final) (modo GCM) |
 
